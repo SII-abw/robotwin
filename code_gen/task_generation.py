@@ -69,7 +69,7 @@ class gpt_{task_name}({task_name}):
     message.append({"role": "user", "content": Prompt})
 
     # Generate code using the model
-    res = generate(message, gpt="pangu", temperature=0)
+    res = generate(message, gpt="deepseek", temperature=0)
     
     # Extract the relevant portion of the generated code
     res = f'''

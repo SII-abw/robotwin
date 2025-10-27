@@ -13,7 +13,7 @@ import traceback
 import os
 import time
 import inspect
-
+import shutil
 current_file_path = os.path.abspath(__file__)
 parent_directory = os.path.dirname(current_file_path)
 
@@ -114,18 +114,23 @@ def class_decorator_env(task_name):
 
 def create_task_config(task_config_path, task_name):
     """
-    Create a new task config file from the template if it doesn't exist.
+    通过复制模板来创建新的任务配置文件。
 
     Args:
-        task_config_path (str): Path to the target config file.
-        task_name (str): Name of the task.
+        task_config_path (str): 目标配置文件的路径 (例如: "task_config/my_task.yml")。
+        task_name (str): 任务名称 (在此版本中未使用，保留以兼容API)。
     """
-    with open(os.path.join(SCRIPT_PATH, "_task_config_template.json"), "r") as file:
-        task_config_template = json.load(file)
-    task_config_template["task_name"] = task_name
-    with open(task_config_path, "w") as f:
-        yaml.dump(task_config_template, f, default_flow_style=False, sort_keys=False)
-
+    
+    # 1. 从目标文件路径推断出源模板所在的目录
+    #    例如: "task_config/my_task.yml" -> "task_config"
+    config_dir = os.path.dirname(task_config_path)
+    
+    # 2. 构建源模板文件的路径
+    #    例如: "task_config" + "_config_template.yml" -> "task_config/_config_template.yml"
+    source_template_path = os.path.join(config_dir, "_config_template.yml")
+    
+    # 3. 执行复制操作 (cp source_template_path task_config_path)
+    shutil.copy(source_template_path, task_config_path)
 
 def get_embodiment_config(robot_file):
     """

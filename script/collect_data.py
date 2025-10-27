@@ -185,7 +185,7 @@ def run(TASK_ENV, args):
         print("\033[93m" + "[Start Data Collection]" + "\033[0m")
 
         args["need_plan"] = False
-        args["render_freq"] = 0
+        args["render_freq"] = 20
         args["save_data"] = True
 
         clear_cache_freq = args["clear_cache_freq"]

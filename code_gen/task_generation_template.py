@@ -52,7 +52,7 @@ def generate_pick_and_place_code(json_string: str) -> str:
         raise ValueError(f"Missing required parameters in JSON: {', '.join(missing_keys)}")
 
     # 4. 生成代码
-    code = PICK_AND_PLACE_CODE_EXAMPLE
+    code = PICK_AND_PLACE_CODE_EXAMPLE[0]
     
     for key in REQUIRED_KEYS:
         value = params[key]
@@ -122,7 +122,7 @@ class gpt_{task_name}({task_name}):
     message.append({"role": "user", "content": Prompt})
 
     # Generate code using the model
-    res = generate(message, gpt="pangu", temperature=0)
+    res = generate(message, gpt="deepseek", temperature=0)
     
     # Extract the relevant portion of the generated code
     try:
@@ -231,9 +231,9 @@ def main(task_info_dic):
         # Update task description and code for the next attempt
         print(f"Failed to generate code for task: {task_info['task_name']} {id}\nError massage: \n{las_error_message}")
         change_info = """The error may be caused by: 
-1. you select the wrong target which not in actor list
+0. you select the wrong target which not in actor list
 1. pre_dis_axis is not set correctly in the place_actor function; 
-2. the functional point is not set correctly in the place_actor function; 
+2. the functional point or target_pose is not set correctly in the place_actor function; 
 3. The pre_dis or dis is not set correctly in the place_actor function;
 4. The constrain is not set correctly in the place_actor function, free or align is not constantly fixed, if the code did not have above error, please try to set the constrain to another value.
 5. The code didn't take into account the note given in the example function.
