@@ -20,7 +20,8 @@ parent_directory = os.path.dirname(current_file_path)
 
 
 def class_decorator(task_name):
-    envs_module = importlib.import_module(f"envs_gen.{task_name}")
+    # envs_module = importlib.import_module(f"envs_gen.gpt_{task_name}")
+    envs_module = importlib.import_module(f"envs.{task_name}")
     try:
         env_class = getattr(envs_module, task_name)
         env_instance = env_class()
@@ -41,11 +42,12 @@ def main(task_name=None, task_config=None):
     task = class_decorator(task_name)
     config_path = f"./task_config/{task_config}.yml"
 
+    # 域随机化，background, table, light
     with open(config_path, "r", encoding="utf-8") as f:
         args = yaml.load(f.read(), Loader=yaml.FullLoader)
 
     args['task_name'] = task_name
-
+    # 机器人
     embodiment_type = args.get("embodiment")
     embodiment_config_path = os.path.join(CONFIGS_PATH, "_embodiment_config.yml")
 
@@ -109,12 +111,16 @@ def run(TASK_ENV, args):
     print(f"Task Name: \033[34m{args['task_name']}\033[0m")
 
     # =========== Collect Seed ===========
+    # Not collect data, just try different seeds, and collect the ones that work
     os.makedirs(args["save_path"], exist_ok=True)
 
     if not args["use_seed"]:
+        print(f'use_seed {args["use_seed"]}')
         print("\033[93m" + "[Start Seed and Pre Motion Data Collection]" + "\033[0m")
         args["need_plan"] = True
 
+        # print(f'seed exists {os.path.join(args["save_path"], "seed.txt")}')
+        # ./data/place_object_stand/demo_randomized/seed.txt
         if os.path.exists(os.path.join(args["save_path"], "seed.txt")):
             with open(os.path.join(args["save_path"], "seed.txt"), "r") as file:
                 seed_list = file.read().split()
@@ -124,8 +130,11 @@ def run(TASK_ENV, args):
                     epid = seed_list[-1] + 1
             print(f"Exist seed file, Start from: {epid} / {suc_num}")
 
+        # 寻找并验证随机种子
+        # 从机器人开始执行任务，到任务成功或失败结束，这一整段连续的交互过程。
         while suc_num < args["episode_num"]:
             try:
+                # call _init_task_env_ of envs/_base_task.py
                 TASK_ENV.setup_demo(now_ep_num=suc_num, seed=epid, **args)
                 TASK_ENV.play_once()
 
@@ -138,6 +147,7 @@ def run(TASK_ENV, args):
                     print(f"simulate data episode {suc_num} fail! (seed = {epid})")
                     fail_num += 1
 
+                # 清理环境
                 TASK_ENV.close_env()
 
                 if args["render_freq"]:
@@ -180,7 +190,10 @@ def run(TASK_ENV, args):
             seed_list = [int(i) for i in seed_list]
 
     # =========== Collect Data ===========
-
+    # after finding successful seeds
+    # 读取之前保存的成功随机种子（seed_list），
+    # 然后对每个 seed 复现一次任务执行过程（一个 episode），
+    # 并保存对应的轨迹、状态、图像、点云等多模态数据到 .hdf5 文件。
     if args["collect_data"]:
         print("\033[93m" + "[Start Data Collection]" + "\033[0m")
 
@@ -196,6 +209,7 @@ def run(TASK_ENV, args):
             file_path = os.path.join(args["save_path"], 'data', f'episode{idx}.hdf5')
             return os.path.exists(file_path)
 
+        # 跳过已采集的 episode（断点续采）
         while exist_hdf5(st_idx):
             st_idx += 1
 
@@ -217,7 +231,8 @@ def run(TASK_ENV, args):
 
             with open(info_file_path, "r", encoding="utf-8") as file:
                 info_db = json.load(file)
-
+                
+            # 比如成功率、对象ID、位姿、随机化参数等
             info = TASK_ENV.play_once()
             info_db[f"episode_{episode_idx}"] = info
 
@@ -234,6 +249,7 @@ def run(TASK_ENV, args):
 
 
 if __name__ == "__main__":
+    print(f'collect_data')
     from test_render import Sapien_TEST
     Sapien_TEST()
 
@@ -242,9 +258,10 @@ if __name__ == "__main__":
 
     parser = ArgumentParser()
     parser.add_argument("task_name", type=str)
+    # 任务的随机化/相机/机器人等配置预设
     parser.add_argument("task_config", type=str)
     parser = parser.parse_args()
     task_name = parser.task_name
     task_config = parser.task_config
-
+    print(f'task_config {task_config}')
     main(task_name=task_name, task_config=task_config)
