@@ -6,10 +6,8 @@ import datetime
 import traceback
 from typing import List, Dict, Any
 
-# 假设其他模块都在父目录的
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# 导入你提供的构建块
 try:
     from gpt_agent import generate
     from prompt_template import (
@@ -53,13 +51,7 @@ REQUIRED_KEYS = [
         "object_var_name",
         "container_var_name"
     ],
-    [ # Keys for check_success (如果它是一个独立的模板)
-      # 为了简单起见，我假设 check_success 和 load_actors 在同一个模板[1]中
-      # 如果 check_success 有单独的键，请在这里添加它们
-    ]
 ]
-
-# --- 辅助函数：清理LLM的JSON输出 ---
 
 def clean_json_string(json_string: str) -> str:
     """
@@ -84,15 +76,12 @@ def parse_llm_json(json_string: str) -> Dict[str, Any]:
         print(f"Error: {e}")
         raise ValueError(f"Invalid JSON format received from LLM. Error: {e}")
 
-# --- 函数 1: 创建 load_actors 的 Prompt (来自你的代码) ---
-
 def create_load_actors_prompt(user_instruction: str) -> str:
     """
     Generates a prompt for an LLM based on user instruction and available assets.
     This prompt instructs the LLM to return a JSON configuration for the 'load_actors' template.
     """
     
-    # 1. 动态获取所有可用的物体模型
     assets_path = "assets/objects"
     available_objects = []
     try:
@@ -115,7 +104,6 @@ def create_load_actors_prompt(user_instruction: str) -> str:
 
     object_list_str = ", ".join(f'"{obj}"' for obj in available_objects)
 
-    # 2. 构建纯英文Prompt
     prompt = f"""
 You are an AI assistant responsible for generating JSON configurations for a robotics simulation task.
 Your goal is to analyze the user's instruction and generate a JSON config file for the 'load_actors' and 'check_success' functions.
@@ -166,8 +154,6 @@ You must only return a single, valid JSON object. Do not include any explanatory
 """
     return prompt.strip()
 
-# --- 函数 2 & 3: 解析JSON并填充模板 (来自你的代码) ---
-
 def _fill_template(json_string: str, template: str, keys: List[str], use_repr=False) -> (str, Dict[str, Any]):
     """Helper function to parse JSON and fill a code template."""
     params = parse_llm_json(json_string)
@@ -201,12 +187,8 @@ def generate_pick_and_place_env_code(json_string: str) -> (str, Dict[str, Any]):
     """
     Parses LLM JSON and fills the load_actors/check_success template (EXAMPLE[1]).
     """
-    # 假设 EXAMPLE[1] 模板需要 REQUIRED_KEYS[1] 中的所有键
-    # 如果 check_success 的键不同，你需要合并列表
     all_env_keys = REQUIRED_KEYS[1] # + REQUIRED_KEYS[2] (if separate)
     return _fill_template(json_string, PICK_AND_PLACE_CODE_EXAMPLE[1], all_env_keys,use_repr=True)
-
-# --- 函数 4: 创建 Task Info (来自你的代码) ---
 
 def generate_task_info(load_actors_json: dict) -> dict:
     """
@@ -222,7 +204,6 @@ def generate_task_info(load_actors_json: dict) -> dict:
         print(f"Error: 'load_actors_json' missing key: {e}")
         return None
 
-    # 创建任务描述
     task_description = (
         f"Use appropriate arm to place the {obj_var} on the {con_var}. "
         f"Grasp the {obj_var} with the specified arm. "
@@ -247,8 +228,6 @@ def generate_task_info(load_actors_json: dict) -> dict:
         }
     }
     return task_info
-
-# --- 函数 5: 生成和测试 'play_once' (重构自你的 'generate_code') ---
 
 def generate_and_test_play_once(
     task_info: dict,
@@ -293,17 +272,13 @@ def generate_and_test_play_once(
 
     message.append({"role": "user", "content": Prompt})
 
-    # 2. LLM Call 2: 生成 'play_once' JSON
     res_json_str = generate(message, gpt="deepseek", temperature=0)
-    
-    # 3. 解析 'play_once' JSON 并填充模板
+
     try:
         play_once_code, current_json = generate_pick_and_place_execute_code(res_json_str)
     except ValueError as e:
         return "", 0, str(e), 1, "fail" # 返回失败
-
-    # 4. **关键步骤：组装完整的类**
-    # 假设 {task_name} 在基础环境中不存在，我们继承 Base_Task
+    
     full_code = f"""
 from envs._base_task import Base_Task
 from envs.utils import *
@@ -321,18 +296,12 @@ class gpt_{task_name}(Base_Task):
     {play_once_code}
 """
     
-    # 5. 保存完整的代码文件 (总是覆盖)
     with open(generated_file_path, 'w', encoding='utf-8') as file:
         file.write(full_code)
     
     print(f"Full code generated and saved to: {generated_file_path}")
 
-    # 6. 执行测试
     try:
-        # **关键修改：**
-        # 告诉 setup_task_config 加载我们新生成的模块
-        # 我们传入 task_name（例如 "place_mouse_stand"）
-        # 它应该知道去加载 "envs_gen.gpt_place_mouse_stand"
         task, args = setup_task_config(task_name)
         
         success_rate, error_message, error_count, run_records = run(task, args)
@@ -346,8 +315,6 @@ class gpt_{task_name}(Base_Task):
         error_trace = traceback.format_exc()
         print(f"Error occurred during testing: {e}\n{error_trace}")
         return full_code, 0, f"Error occurred during testing: {e}", 20, "fail"
-
-# --- 函数 6: 'play_once' 的重试循环 (重构自你的 'main') ---
 
 def play_once_generation_loop(task_info: dict, env_code_str: str, generated_file_path: str):
     """
@@ -365,7 +332,6 @@ def play_once_generation_loop(task_info: dict, env_code_str: str, generated_file
     best_success_rate = 0
     best_run_records = None
     
-    # 创建日志文件
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     log_dir = "envs_gen/logs"
     os.makedirs(log_dir, exist_ok=True)
@@ -376,7 +342,6 @@ def play_once_generation_loop(task_info: dict, env_code_str: str, generated_file
     for id in range(generate_num):
         print(f"\n--- Generating play_once: Attempt {id+1}/{generate_num} ---")
         
-        # 生成并测试 'play_once'
         res_code_full, success_rate, las_error_message, error_count, run_records = generate_and_test_play_once(
             task_info, env_code_str, generated_file_path, las_error_message, messages
         )
@@ -388,7 +353,7 @@ def play_once_generation_loop(task_info: dict, env_code_str: str, generated_file
             "success_rate": success_rate,
             "error_message": las_error_message,
             "error_count": error_count,
-            "code": res_code_full, # 保存完整的代码
+            "code": res_code_full,
             "run_records": run_records
         }
         all_attempts.append(attempt_record)
@@ -405,7 +370,6 @@ def play_once_generation_loop(task_info: dict, env_code_str: str, generated_file
             
         print(f"Failed to generate play_once (attempt {id+1})\nError message: \n{las_error_message}")
         
-        # 准备下一次尝试的
         change_info = """The error may be caused by: 
 0. you select the wrong target which not in actor list
 1. pre_dis_axis is not set correctly in the place_actor function; 
@@ -415,9 +379,8 @@ def play_once_generation_loop(task_info: dict, env_code_str: str, generated_file
 5. The code didn't take into account the note given in the example function.
 The task can be accomplished only through the existing API and example function, please do not use any other API that is not listed in the available API list and examples.\n"""
         task_info["task_description"] = f"{task_description}\nFailed to generate code, error message: {las_error_message}, error count: {str(error_count)}\n" + change_info
-        task_info["current_code"] = res_code_full # 应该用失败的代码吗？你的原代码是这样做的
+        task_info["current_code"] = res_code_full
     
-    # 确保保存的是最佳代码
     if best_code is not None:
         print(f"Saving best code (success rate: {best_success_rate}) to: {generated_file_path}")
         with open(generated_file_path, 'w', encoding='utf-8') as file:
@@ -443,18 +406,15 @@ The task can be accomplished only through the existing API and example function,
     
     return best_success_rate, suc_list, best_code, best_run_records
 
-# --- 函数 7: 完整工作流编排 ---
-
 def run_full_workflow(user_instruction: str):
     """
     Orchestrates the entire code generation workflow.
     """
     print(f"--- Starting Full Workflow ---")
     print(f"Instruction: \"{user_instruction}\"")
-    os.makedirs("envs_gen", exist_ok=True) # 确保目录存在
+    os.makedirs("envs_gen", exist_ok=True) 
     
     try:
-        # --- 步骤 1: LLM Call 1 -> 生成 Env JSON ---
         print("\nStep 1/4: Generating environment config (load_actors/check_success)...")
         load_actors_prompt = create_load_actors_prompt(user_instruction)
         if "ERROR:" in load_actors_prompt:
@@ -464,9 +424,7 @@ def run_full_workflow(user_instruction: str):
         load_actors_json_str = generate([{"role": "user", "content": load_actors_prompt}], gpt="deepseek")
         print("Raw Env JSON received from LLM.")
 
-        # --- 步骤 2: 解析 Env JSON -> 生成 Env Code 和 Task Info ---
         print("Step 2/4: Parsing Env JSON and generating Env Code...")
-        # env_code_str 是填充了模板[1]的方法字符串
         env_code_str, load_actors_params = generate_pick_and_place_env_code(load_actors_json_str)
         print("Env Code (load_actors/check_success) generated.")
         
@@ -479,7 +437,6 @@ def run_full_workflow(user_instruction: str):
         print(f"Task Name: {task_name}")
         print(f"Generated file will be: {generated_file_path}")
 
-        # --- 步骤 3: LLM Call 2 (Loop) -> 生成 Play_once 并测试 ---
         print("Step 3/4: Starting generation loop for 'play_once'...")
         best_success_rate, _, _, _ = play_once_generation_loop(
             task_info, 

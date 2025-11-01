@@ -129,11 +129,11 @@ class gpt_place_toycar_plate(Base_Task):
         # }
         
     def check_success(self):
-        object_var_name='toycar'   
+        object_var_name='toycar'
         container_var_name='plate'
-        
-        object_p = self.object_var_name.get_pose().p
-        container_p = self.container_var_name.get_pose().p
+
+        object_p = getattr(self, object_var_name, None).get_pose().p
+        container_p = getattr(self, container_var_name, None).get_pose().p
         
         eps1 = 0.03
         return (np.all(abs(object_p[:2] - container_p[:2]) < np.array([eps1, eps1]))
@@ -153,7 +153,7 @@ class gpt_place_toycar_plate(Base_Task):
         pre_grasp_dis=0.1
         grasp_dis=0
         contract_point_id_grasp=[0, 1]
-        move_by_displacement_z=0.07
+        move_by_displacement_z=0.07  # at least 0.1
         target=self.plate
         target_func_point_id=0
         functional_point_id=0

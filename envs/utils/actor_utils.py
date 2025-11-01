@@ -37,7 +37,13 @@ class Actor:
         type = self.POINTS[type]
 
         actor_matrix = self.actor.get_pose().to_transformation_matrix()
-        local_matrix = np.array(self.config[type][idx])
+
+        try:
+            local_matrix = np.array(self.config[type][idx])
+        except:
+            print("self.config",self.config)
+            print("idx",idx)
+            raise
         local_matrix[:3, 3] *= np.array(self.config["scale"])
 
         world_matrix = actor_matrix @ local_matrix

@@ -152,8 +152,8 @@ class gpt_place_cup_plate(Base_Task):
         tgt_object=self.cup
         pre_grasp_dis=0.1
         grasp_dis=0
-        contract_point_id_grasp=[0, 1, 2, 3]
-        move_by_displacement_z=0.07
+        contract_point_id_grasp=[0]
+        move_by_displacement_z=0.07  # at least 0.1
         target=self.plate
         target_func_point_id=0
         functional_point_id=0
