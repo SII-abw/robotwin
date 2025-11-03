@@ -122,27 +122,27 @@ Strictly follow the guidelines for each key.
 **JSON Structure and Guidelines (for load_actors/check_success):**
 {{
     "object_modelname": "str, the model name of the object to be picked. **Must** be selected from the 'Available Asset Models' list above.",
-    "object_mass": "float, mass of the object (e.g., 0.01).",
+    "object_mass": "float, mass of the object.",
     "object_is_static": "bool, must be `false` (as the object needs to be picked).",
-    "object_prohibit_padding": "float, radius of the avoidance area for the object (e.g., 0.1).",
+    "object_prohibit_padding": "float, radius of the avoidance area for the object.",
     
     "container_modelname": "str, the model name of the placement target (container or surface). **Must** be selected from the 'Available Asset Models' list above.",
-    "container_mass": "float, mass of the container (e.g., 0.01).",
+    "container_mass": "float, mass of the container.",
     "container_is_static": "bool, `true` if it is a fixed stand/surface, `false` if it is a movable tray.",
-    "container_prohibit_padding": "float, radius of the avoidance area for the container (e.g., 0.05).",
+    "container_prohibit_padding": "float, radius of the avoidance area for the container.",
     
-    "object_xlim": "[float, float], the X-axis range [min, max] to place the object (e.g., [0.05, 0.25]).",
-    "object_ylim": "[float, float], the Y-axis range [min, max] to place the object (e.g., [-0.2, 0.0]).",
+    "object_xlim": "[float, float], the X-axis range [min, max] to place the object (around [-0.25, 0.25]).",
+    "object_ylim": "[float, float], the Y-axis range [min, max] to place the object (around [-0.1, 0.2]).",
     
-    "container_xlim": "[float, float], the X-axis range [min, max] to place the container. **Note: Must not overlap with the object's zone**.",
-    "container_ylim": "[float, float], the Y-axis range [min, max] to place the container. **Note: Must not overlap with the object's zone**.",
+    "container_xlim": "[float, float], the X-axis range [min, max] to place the container(eg [0, 0]).",
+    "container_ylim": "[float, float], the Y-axis range [min, max] to place the container(around [-0.2, 0.2]).",
     
-    "object_var_name": "str, a simple, valid Python variable name for the object (e.g., 'mouse', 'phone'). This name will be used in play_once and check_success.",
-    "container_var_name": "str, a simple, valid Python variable name for the container (e.g., 'displaystand', 'stand'). This name will be used in play_once and check_success.",
+    "object_var_name": "str, a simple, valid Python variable name for the object. This name will be used in play_once and check_success.",
+    "container_var_name": "str, a simple, valid Python variable name for the container. This name will be used in play_once and check_success.",
 
-    "object_func_point_id": "int, functional point ID for the object (e.g., 0).",
-    "container_func_point_id": "int, functional point ID for the container (e.g., 0).",
-    "distance_tolerance": "float, success threshold distance (e.g., 0.04)."
+    "object_func_point_id": "int, functional point ID for the object",
+    "container_func_point_id": "int, functional point ID for the container.",
+    "distance_tolerance": "float, success threshold distance"
 }}
 
 **Important Rules:**

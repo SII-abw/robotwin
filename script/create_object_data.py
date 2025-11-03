@@ -119,7 +119,7 @@ class BaseViewer:
         render_pause = True
         self.scene.clear()
         render_pause = False
-        self.update_render()
+        #self.update_render()
 
     def update_render(self):
         global render_pause
@@ -177,6 +177,10 @@ class GLBViewer(BaseViewer):
         self.modelid = modelid
         self.modelname = modelname
         self.reset()
+        if not self.load_actor(pose, inherit_config):
+            logging.error(f"load actor {self.modelname}({self.modelid}) fail.skip object.")
+            return
+
         self.load_actor(pose, inherit_config)
         self.visualize()
 
@@ -228,7 +232,9 @@ class GLBViewer(BaseViewer):
             if inherit_config is not None and inherit_type == 'force':
                 actor_config = deepcopy(inherit_config)
             else:
-                actor_config = actor_config
+                default_config = deepcopy(self.EMPTY_CONFIG)
+                default_config.update(actor_config) # 用加载的(可能残缺的)配置覆盖默认值
+                actor_config = default_config
         actor_config.update(self.get_shape_data(collision))
 
         scale = actor_config['scale']
@@ -360,25 +366,63 @@ class GLBViewer(BaseViewer):
                         z_size = float(args[2])
                         self.reset_scale((x_size, y_size, z_size))
                     modified = 0
-                elif cmd[:6] == "create":
+                
+                # ------------------- [ 已修改 ] -------------------
+                elif cmd.startswith("create"):
                     """
                     用法：
                         create <type>: 创建 (t)arget, (c)ontact, (f)unctional, (o)rientation 点
-                        create: 等待输入点名称
+                        create <type> <w> <x> <y> <z>: 创建点并指定朝向（四元数 w,x,y,z）
                     举例：
-                        create t
                         create f
+                        create f 0.707 0 0.707 0
                     """
-                    type = self.parse_point(cmd[6:], req_id=False)
-                    if type is None:
-                        logging.warning("Invalid type.")
+                    args = cmd.split(" ")[1:] # 获取 "create" 之后的所有参数
+
+                    if len(args) == 0:
+                        logging.warning("用法: create <type> [w x y z]")
                         continue
+                    
+                    # --- 1. 解析类型 ---
+                    parse_map = {'c': 'contact', 't': 'target', 'f': 'functional', 'o': 'orientation',
+                                 'contact': 'contact', 'target': 'target', 'functional': 'functional', 'orientation': 'orientation'}
+                    type_key = args[0]
+                    type = parse_map.get(type_key, parse_map.get(type_key.lower()))
+                    if type is None:
+                        logging.warning(f"无效的类型 '{type_key}'. 请使用 t, c, f, 或 o.")
+                        continue
+                    
+                    # --- 2. 获取默认姿态 (物体的位置 + 新的旋转) ---
+                    pose = self.actor.get_pose()
+                    
+                    # --- 3. 解析可选的四元数 ---
+                    if len(args) == 1:
+                        # 没有提供四元数, 使用物体的默认姿态
+                        pass
+                    elif len(args) == 5:
+                        # 提供了 <type> w x y z
+                        try:
+                            q_values = [float(v) for v in args[1:]]
+                            # SAPIEN Pose 期望 [w, x, y, z]
+                            new_q = np.array(q_values)
+                            new_q = new_q / np.linalg.norm(new_q) # 归一化
+                            pose = sapien.Pose(p=pose.p, q=new_q) # 保持物体位置, 应用新的旋转
+                        except ValueError:
+                            logging.warning("无效的四元数. 必须是 4 个数字 (w x y z).")
+                            continue
+                    else:
+                        logging.warning("无效的参数. 用法: create <type> [w x y z]")
+                        continue
+
+                    # --- 4. 创建点 (同之前逻辑) ---
                     pid = self.get_next_id(type)
                     if type == "orientation" and pid > 0:
                         logging.warning("The orientation point is unique, please modify the existing one.")
                     else:
-                        self.add_visual_box(self.actor.get_pose(), name=f"{type}_{pid}", type=type)
-                        logging.info(f"Successfully created {type}_{pid}")
+                        self.add_visual_box(pose, name=f"{type}_{pid}", type=type)
+                        logging.info(f"Successfully created {type}_{pid} at pose {pose}")
+                # ------------------- [ 修改结束 ] -------------------
+
                 elif cmd[:5] == "clone":
                     """
                     用法：
@@ -391,15 +435,24 @@ class GLBViewer(BaseViewer):
                     if type is None or idx is None:
                         logging.warning("Invalid type or id.")
                         continue
+                    
+                    # [BUG 修复] 您的 'clone' 逻辑有一个小bug，它比较 `entity.get_name() == cmd`
+                    # 这永远不会为True。已修复为 `entity.get_name() == f"{type}_{idx}"`
+                    target_name = f"{type}_{idx}"
+                    found = False
                     for entity in self.scene.get_all_actors():
-                        if entity.get_name() == cmd and "_" in cmd:
-                            type = cmd.split("_")[0]
+                        if entity.get_name() == target_name:
                             if type == "orientation":
                                 logging.warning("Orientation point is unique, cloning not supported!")
                             else:
                                 pid = self.get_next_id(type)
                                 self.add_visual_box(entity.get_pose(), name=f"{type}_{pid}", type=type)
                                 logging.info(f"Successfully cloned {type}_{idx} to {type}_{pid}")
+                            found = True
+                            break
+                    if not found:
+                         logging.warning(f"Point {target_name} not found.")
+
                 elif cmd[:6] == "rotate":
                     """
                     用法：
@@ -407,11 +460,11 @@ class GLBViewer(BaseViewer):
                     举例：
                         rotate 1 x 90: 将 contact_1 绕自身 x 轴以 90 度为间隔旋转，生成三个 contact 点，并将四个点的编组写进 concat_points_group
                     """
-                    cmd = cmd[6:].strip().split(" ")
-                    if len(cmd) != 3:
+                    cmd_args = cmd[6:].strip().split(" ")
+                    if len(cmd_args) != 3:
                         continue
 
-                    name, axis, interval = cmd
+                    name, axis, interval = cmd_args
                     if not name.isdigit():
                         logging.warning("Invalid id, must be a number.")
                         continue

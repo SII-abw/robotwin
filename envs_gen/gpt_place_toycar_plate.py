@@ -15,24 +15,24 @@ class gpt_place_toycar_plate(Base_Task):
 
         # 1. Target Object (the one to be picked)
         object_modelname='057_toycar'
-        object_mass=0.01
+        object_mass=0.5
         object_is_static=False
         object_prohibit_padding=0.1
 
         # 2. Container/Target (the one to place on)
         container_modelname='003_plate'
-        container_mass=0.01
+        container_mass=0.3
         container_is_static=True
-        container_prohibit_padding=0.05
+        container_prohibit_padding=0.15
 
         # 3. Placement Zones (Simple, non-overlapping)
         # Zone for the target object
-        object_xlim=[0.05, 0.25]
-        object_ylim=[-0.2, 0.0]
+        object_xlim=[-0.25, -0.05]
+        object_ylim=[-0.1, 0.2]
 
         # Zone for the container
-        container_xlim=[-0.25, -0.05]
-        container_ylim=[-0.2, 0.0]
+        container_xlim=[0.05, 0.25]
+        container_ylim=[-0.2, 0.2]
         
         # 4. Object & Container Variable Names (IMPORTANT)
         object_var_name='toycar'
@@ -153,10 +153,10 @@ class gpt_place_toycar_plate(Base_Task):
         pre_grasp_dis=0.1
         grasp_dis=0
         contract_point_id_grasp=[0, 1]
-        move_by_displacement_z=0.07  # at least 0.1
+        move_by_displacement_z=0.1  # at least 0.1
         target=self.plate
         target_func_point_id=0
-        functional_point_id=0
+        functional_point_id=None
         place_pre_dis=0.1
         place_dis=0.02
 
@@ -167,6 +167,7 @@ class gpt_place_toycar_plate(Base_Task):
         # Select arm based on object's x position (right if positive, left if negative)
         self.arm_tag = ArmTag("right" if object_pose[0] > 0 else "left")
 
+        target_pose[3:] = tgt_object.get_pose().q
         # Grasp the object using selected arm with specific contact point
         self.move(
             self.grasp_actor(

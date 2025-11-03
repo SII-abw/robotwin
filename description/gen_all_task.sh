@@ -32,7 +32,7 @@ list_files=(
     # "place_phone_stand"
     # "place_shoe"
     # "place_object_basket"
-    # "put_bottles_dustbin"
+    "put_bottles_dustbin"
     # "put_object_cabinet"
     # "rotate_qrcode"
     # "scan_object"

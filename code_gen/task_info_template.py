@@ -54,6 +54,7 @@ PICK_AND_PLACE_CODE_EXAMPLE = ["""
         # Select arm based on object's x position (right if positive, left if negative)
         self.arm_tag = ArmTag("right" if object_pose[0] > 0 else "left")
 
+        target_pose[3:] = tgt_object.get_pose().q
         # Grasp the object using selected arm with specific contact point
         self.move(
             self.grasp_actor(

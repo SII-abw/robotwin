@@ -1261,8 +1261,121 @@ STAMP_SEAL = {
 SHAKE_BOTTLE_HORIZONTALLY = {}
 
 
-SHAKE_BOTTLE = {}
+SHAKE_BOTTLE = {
+    "task_name": "shake_bottle",
+    "task_description": "Use the appropriate arm (left or right, depending on the bottle's starting position) to grasp the bottle. \
+                       Lift the bottle and rotate it to a horizontal orientation. \
+                       Once lifted, shake the bottle 3 times by rapidly alternating between two rotated poses around the Y-axis. \
+                       The task is successful if the bottle remains held at a sufficient height.",
+    "current_code": """
+                class gpt_shake_bottle(shake_bottle):
+                    def play_once(self):
+                        pass
+                """,
+    "actor_list": {
+        "self.bottle": {
+            "name": "bottle",
+            "description": "The bottle that needs to be picked up and shaken.",
+            "modelname": "001_bottle",
+        }
+    }
+}
 
+CLEAR_DESKTOP = {
+    "task_name": "clear_desktop",
+    "task_description": '''Clear the desktop by picking up both bottles and dropping them into the trash bin. \
+                       Use the appropriate arm for each bottle based on its position (bottle1 on the left, bottle2 on the right). \
+                       Pick up the first bottle, move it over the trash bin, lift it approximately 20cm, and release the gripper, back to zero position. \
+                       Repeat the entire process for the second bottle. \
+                       The trash bin is located on the right side (x>0).
+                       you can reference this code try some new way to imporve success rate:
+    def play_once(self):
+        # Grasp the toy car
+        self.move(self.grasp_actor(self.object, arm_tag=self.arm_tag))
+
+        # Lift the toy car up
+        self.move(self.move_by_displacement(arm_tag=self.arm_tag, z=0.15))
+
+        # Get functional points of basket for placing
+        f0 = np.array(self.basket.get_functional_point(0))
+        f1 = np.array(self.basket.get_functional_point(1))
+        place_pose = (f0 if np.linalg.norm(f0[:2] - self.object.get_pose().p[:2])
+                      < np.linalg.norm(f1[:2] - self.object.get_pose().p[:2]) else f1)
+        place_pose[:2] = f0[:2] if place_pose is f0 else f1[:2]
+        place_pose[3:] = (-1, 0, 0, 0) if self.arm_tag == "left" else (0.05, 0, 0, 0.99)
+
+        # Place the toy car in the basket
+        self.move(self.place_actor(
+            self.object,
+            arm_tag=self.arm_tag,
+            target_pose=place_pose,
+            dis=0.02,
+            is_open=False,
+        ))
+
+        if not self.plan_success:
+            self.plan_success = True  # Try new way
+            # Move up and away (recovery motion when plan fails)
+            place_pose[0] += -0.15 if self.arm_tag == "left" else 0.15
+            place_pose[2] += 0.15
+            self.move(self.move_to_pose(arm_tag=self.arm_tag, target_pose=place_pose))
+
+            # Lower down (recovery motion when plan fails)
+            place_pose[2] -= 0.05
+            self.move(self.move_to_pose(arm_tag=self.arm_tag, target_pose=place_pose))
+
+            # Open gripper to release object
+            self.move(self.open_gripper(arm_tag=self.arm_tag))
+
+            # Move arm away and grasp the basket with opposite arm (recovery strategy)
+            self.move(
+                self.back_to_origin(arm_tag=self.arm_tag),
+                self.grasp_actor(self.basket, arm_tag=self.arm_tag.opposite, pre_grasp_dis=0.02),
+            )
+        else:
+            # Open gripper to release object
+            self.move(self.open_gripper(arm_tag=self.arm_tag))
+            # lift arm up, to avoid collision with the basket
+            self.move(self.move_by_displacement(arm_tag=self.arm_tag, z=0.08))
+            # Move arm away and grasp the basket with opposite arm
+            self.move(
+                self.back_to_origin(arm_tag=self.arm_tag),
+                self.grasp_actor(self.basket, arm_tag=self.arm_tag.opposite, pre_grasp_dis=0.08),
+            )
+
+        # Lift basket a bit after grasping
+        self.move(
+            self.move_by_displacement(
+                arm_tag=self.arm_tag.opposite,
+                x=0.05 if self.arm_tag.opposite == "right" else -0.05,
+                z=0.05,
+            ))
+                       ''',
+                       
+                
+    "current_code": """
+                class gpt_clear_desktop(clear_desktop):
+                    def play_once(self):
+                        pass
+                """,
+    "actor_list": {
+        "self.bottle1": {
+            "name": "bottle_1",
+            "description": "The first bottle (on the left) to be picked up and discarded.",
+            "modelname": "001_bottle",
+        },
+        "self.bottle2": {
+            "name": "bottle_2",
+            "description": "The second bottle (on the right) to be picked up and discarded.",
+            "modelname": "001_bottle",
+        },
+        "self.trash_bin": {
+            "name": "trash_bin",
+            "description": "The trash bin, located on the right side, where the bottles should be dropped.",
+            "modelname": "063_tabletrashbin"
+        }
+    }
+}
 
 PUT_BOTTLES_DUSTBIN = {}
 

@@ -1,0 +1,42 @@
+{
+  "task_name": "shake_bottle",
+  "task_description": "Use the appropriate arm (left or right, depending on the bottle's starting position) to grasp the bottle.                        Lift the bottle and rotate it to a horizontal orientation.                        Once lifted, shake the bottle 3 times by rapidly alternating between two rotated poses around the Y-axis.                        The task is successful if the bottle remains held at a sufficient height.",
+  "best_success_rate": 0.5,
+  "success_rates": [
+    0.5
+  ],
+  "best_code": "\nfrom envs._base_task import Base_Task\nfrom envs.shake_bottle import shake_bottle\nfrom envs.utils import *\nimport sapien\n\nclass gpt_shake_bottle(shake_bottle):\n    def play_once(self):\n        bottle = self.bottle\n        bottle_pose = bottle.get_pose()\n        bottle_position = bottle_pose.p\n        arm_tag = ArmTag(\"left\" if bottle_position[0] < 0 else \"right\")\n        \n        self.move(self.grasp_actor(actor=bottle, arm_tag=arm_tag, pre_grasp_dis=0.1, grasp_dis=0))\n        self.move(self.move_by_displacement(arm_tag=arm_tag, z=0.1, move_axis='world'))\n        \n        for _ in range(3):\n            self.move(self.move_by_displacement(arm_tag=arm_tag, z=0, move_axis='world'))\n            self.move(self.move_by_displacement(arm_tag=arm_tag, z=0, move_axis='world'))\n",
+  "best_run_records": [
+    "Error: Objects is unstable in seed(0), unstable objects: 001_bottle",
+    "Error: Objects is unstable in seed(1), unstable objects: 001_bottle",
+    "success!",
+    "success!",
+    "success!",
+    "Error: Objects is unstable in seed(5), unstable objects: 001_bottle",
+    "success!",
+    "Error: Objects is unstable in seed(7), unstable objects: 001_bottle",
+    "success!",
+    "Error: Objects is unstable in seed(9), unstable objects: 001_bottle"
+  ],
+  "all_attempts": [
+    {
+      "attempt_id": 1,
+      "success_rate": 0.5,
+      "error_message": "Traceback (most recent call last):\n  File \"/home/wab/project/RoboTwin/code_gen/test_gen_code.py\", line 254, in run\n    TASK_ENV.setup_demo(now_ep_num=suc_num, seed=epid, **args)\n  File \"/home/wab/project/RoboTwin/envs/shake_bottle.py\", line 10, in setup_demo\n    super()._init_task_env_(**kwags)\n  File \"/home/wab/project/RoboTwin/envs/_base_task.py\", line 138, in _init_task_env_\n    raise UnStableError(\nenvs.utils.create_actor.UnStableError: Objects is unstable in seed(9), unstable objects: 001_bottle\n",
+      "error_count": 5,
+      "code": "\nfrom envs._base_task import Base_Task\nfrom envs.shake_bottle import shake_bottle\nfrom envs.utils import *\nimport sapien\n\nclass gpt_shake_bottle(shake_bottle):\n    def play_once(self):\n        bottle = self.bottle\n        bottle_pose = bottle.get_pose()\n        bottle_position = bottle_pose.p\n        arm_tag = ArmTag(\"left\" if bottle_position[0] < 0 else \"right\")\n        \n        self.move(self.grasp_actor(actor=bottle, arm_tag=arm_tag, pre_grasp_dis=0.1, grasp_dis=0))\n        self.move(self.move_by_displacement(arm_tag=arm_tag, z=0.1, move_axis='world'))\n        \n        for _ in range(3):\n            self.move(self.move_by_displacement(arm_tag=arm_tag, z=0, move_axis='world'))\n            self.move(self.move_by_displacement(arm_tag=arm_tag, z=0, move_axis='world'))\n",
+      "run_records": [
+        "Error: Objects is unstable in seed(0), unstable objects: 001_bottle",
+        "Error: Objects is unstable in seed(1), unstable objects: 001_bottle",
+        "success!",
+        "success!",
+        "success!",
+        "Error: Objects is unstable in seed(5), unstable objects: 001_bottle",
+        "success!",
+        "Error: Objects is unstable in seed(7), unstable objects: 001_bottle",
+        "success!",
+        "Error: Objects is unstable in seed(9), unstable objects: 001_bottle"
+      ]
+    }
+  ]
+}

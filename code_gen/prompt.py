@@ -9,6 +9,7 @@ and upper sides are [1,0,0], [0,1,0], [0,0,1] respectively. In the same way, we 
 Each actor in the environment has one or more functional points, which are specific locations designed for interactions. 
 Access functional points using actor.get_functional_point(point_id, return_type), where return_type can be "pose", "p", or "q".
 Please do not generate any thinking process or comments in the code, only provide the code directly.
+remember set constrain parameter of place_actor
 '''
 
 CODE_TEMPLATE = '''

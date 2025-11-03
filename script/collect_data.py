@@ -20,7 +20,7 @@ parent_directory = os.path.dirname(current_file_path)
 
 
 def class_decorator(task_name):
-    envs_module = importlib.import_module(f"envs_gen.{task_name}")
+    envs_module = importlib.import_module(f"envs_huawei.{task_name}")
     try:
         env_class = getattr(envs_module, task_name)
         env_instance = env_class()
@@ -188,7 +188,7 @@ def run(TASK_ENV, args):
         args["render_freq"] = 20
         args["save_data"] = True
 
-        clear_cache_freq = args["clear_cache_freq"]
+        clear_cache_freq = 3 #args["clear_cache_freq"]
 
         st_idx = 0
 
