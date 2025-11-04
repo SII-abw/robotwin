@@ -123,9 +123,6 @@ class gpt_{task_name}({task_name}):
     with open(file_name, 'w') as file:
         file.write(res)
     
-    # print("Task Name: ", task_name)
-    # print("Task Description: ", task_description)
-    
     task, args = setup_task_config(task_name)
 
     try:
@@ -140,190 +137,28 @@ class gpt_{task_name}({task_name}):
         return Prompt, original_res, res, success_rate, error_message, error_count, run_records
     except KeyboardInterrupt:
         print("Test interrupted by user")
-        return prompt, original_res, res, 0, "Test interrupted by user", 20
+        return Prompt, original_res, res, 0, "Test interrupted by user", 20
     except Exception as e:
         import traceback
         error_trace = traceback.format_exc()
         print(f"Error occurred during testing: {e}\n{error_trace}")
-        return prompt, original_res, res, 0, f"Error occurred during testing: {e}", 20,"fail"
+        return Prompt, original_res, res, 0, f"Error occurred during testing: {e}", 20,"fail"
 
-
-# def generate_sft_data(task_info_dic, sft_path, seen_assistant, collected_sft, target_sft_num):
-#     """Main function to generate and test code for robot tasks."""
-#     # Initialize variables
-#     task_info = now_task_info = task_info_dic
-#     SYSTEM_PROMPT = "You need to generate relevant code for some robot tasks in a robot simulation environment based on the provided API."
-#     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-#     success_threshold = 0.5
-#     generate_num = 10
-#     las_error_message = None
-#     suc_list = []
-#     task_name = task_info['task_name']
-#     task_description = task_info['task_description']
-    
-
-#     # Store the best code and its success rate
-#     best_code = None
-#     best_success_rate = 0
-#     best_run_records = None
-    
-#     # Create log file name with timestamp
-#     import datetime
-#     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-#     log_dir = "envs_gen/logs"
-#     os.makedirs(log_dir, exist_ok=True)
-#     log_filename = f"{log_dir}/{task_info['task_name']}_{timestamp}.log"
-    
-#     # Store all attempt records
-#     all_attempts = []
-    
-#     # Try multiple generations until success or limit reached
-#     for id in range(generate_num):
-#         print(f"\nGenerate code for task: {task_info['task_name']} ({id+1}/{generate_num})")
-        
-#         # Generate and test code
-#         prompt, original_res, res_code, success_rate, las_error_message, error_count, run_records = generate_code(
-#             now_task_info, las_error_message, messages
-#         )
-#         # Track success rates
-#         suc_list.append(success_rate)
-
-#         # ===== save chat-style JSONL for SFT =====
-#         if (
-#             success_rate > 0.5
-#             and original_res not in seen_assistant
-#             and collected_sft < target_sft_num
-#         ):
-#             seen_assistant.add(original_res)
-
-#             sample = {
-#                 "messages": [
-#                     {"role": "system", "content": SYSTEM_PROMPT},
-#                     {"role": "user", "content": prompt},
-#                     {"role": "assistant", "content": original_res}
-#                 ]
-#             }
-
-#             with open(sft_path, "a", encoding="utf-8") as f:
-#                 f.write(json.dumps(sample, ensure_ascii=False) + "\n")
-
-#             collected_sft += 1
-#             print(f"\n[SFT] Collected {collected_sft}/{target_sft_num} samples for task {task_name}")
-
-#             if collected_sft >= target_sft_num:
-#                 print(f"[SFT] Reached target {target_sft_num} samples for task {task_name}")
-#                 break
-#         else:
-#             print(f'Fail to collect data for SFT')
-#             print(f'success_rate {success_rate}, content seen {original_res not in seen_assistant}')
-        
-#         # Record this attempt
-#         attempt_record = {
-#             "attempt_id": id + 1,
-#             "success_rate": success_rate,
-#             "error_message": las_error_message,
-#             "error_count": error_count,
-#             "code": res_code,
-#             "run_records": run_records
-#         }
-#         all_attempts.append(attempt_record)
-        
-#         # Save best code
-#         if success_rate > best_success_rate:
-#             best_success_rate = success_rate
-#             best_code = res_code
-#             best_run_records = run_records
-#             print(f"New best code found, success rate: {best_success_rate}")
-        
-#         # Check if generation was successful
-#         if success_rate >= success_threshold:
-#             print(f"Successfully generated code for task: {task_info['task_name']}")
-#             break
-            
-#         # Handle failure case
-#         print(f"Failed to generate code for task: {task_name} (attempt {id+1})\nError message: \n{las_error_message}")
-        
-#         # Update task description and code for the next attempt
-#         print(f"Failed to generate code for task: {task_info['task_name']} {id}\nError massage: \n{las_error_message}")
-#         change_info = """The error may be caused by: 
-# 1. you select the wrong target which not in actor list
-# 1. pre_dis_axis is not set correctly in the place_actor function; 
-# 2. the functional point is not set correctly in the place_actor function; 
-# 3. The pre_dis or dis is not set correctly in the place_actor function;
-# 4. The constrain is not set correctly in the place_actor function, free or align is not constantly fixed, if the code did not have above error, please try to set the constrain to another value.
-# 5. The code didn't take into account the note given in the example function.
-# The task can be accomplished only through the existing API and example function, please do not use any other API that is not listed in the available API list and examples.\n"""
-#         now_task_info["task_description"] = f"{task_description}\nFailed to generate code, error message: {las_error_message}, error count: {str(error_count)}\n" + change_info
-#         now_task_info["current_code"] = res_code
-    
-#     # # Ensure the final saved code is the best one
-#     # if best_code is not None:
-#     #     task_name = task_info['task_name']
-#     #     file_name = f"envs_gen/gpt_{task_name}.py"
-#     #     print(f"Saving best code, success rate: {best_success_rate}")
-#     #     with open(file_name, 'w',encoding='utf-8') as file:
-#     #         file.write(best_code)
-    
-#     print(f"Best success rate: {best_success_rate}")
-#     print(f"All success rates: {suc_list}")
-    
-#     # Save log data to file
-#     with open(log_filename, 'w',encoding='utf-8') as log_file:
-#         log_data = {
-#             "task_name": task_info['task_name'],
-#             "task_description": task_info['task_description'],
-#             "best_success_rate": best_success_rate,
-#             "success_rates": suc_list,
-#             "best_code": best_code,
-#             "best_run_records": best_run_records,
-#             "all_attempts": all_attempts
-#         }
-#         json.dump(log_data, log_file, indent=2)
-        
-#     print(f"Log has been saved to: {log_filename}")
-    
-#     return collected_sft
-
-# def main(now_task):
-#     task_info = now_task
-#     task_name = task_info["task_name"]
-    
-#     # === SFT setting  ===
-#     target_sft_num = 2   # 每个任务要 50 条
-#     sft_dir = "sft_data"
-#     os.makedirs(sft_dir, exist_ok=True)
-#     sft_path = os.path.join(sft_dir, f"{task_name}.json")
-#     seen_assistant = set()   # 记录已经保存过的 model 输出，避免重复
-#     collected_sft = 0
-
-#     while collected_sft < target_sft_num:
-#         print(f"\n=== generate_sft_data run {collected_sft+1}/{target_sft_num} for task {task_name} ===")
-#         collected_sft = generate_sft_data(
-#             task_info_dic=now_task,
-#             sft_path=sft_path,
-#             seen_assistant=seen_assistant,
-#             collected_sft=collected_sft,
-#             target_sft_num=target_sft_num,
-#         )
-
-#     print(f"[SFT] Finished. Total collected samples for {task_name}: {collected_sft}")
 
 
 def generate_sft_data(task_info_dic, seen_assistant, collected_sft, target_sft_num, conversations):
     """Main function to generate and test code for robot tasks."""
     import datetime
-    # Initialize variables
     task_info = now_task_info = task_info_dic
     SYSTEM_PROMPT = "You need to generate relevant code for some robot tasks in a robot simulation environment based on the provided API."
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     success_threshold = 0.5
-    generate_num = 10          # 每次调用最多尝试 10 次
+    generate_num = 10          
     las_error_message = None
     suc_list = []
     task_name = task_info['task_name']
     task_description = task_info['task_description']
     
-
     # Store the best code and its success rate
     best_code = None
     best_success_rate = 0
@@ -342,7 +177,6 @@ def generate_sft_data(task_info_dic, seen_assistant, collected_sft, target_sft_n
     for id in range(generate_num):
         print(f"\nGenerate code for task: {task_info['task_name']} ({id+1}/{generate_num})")
         
-        # 如果已经收够了就直接退出
         if collected_sft >= target_sft_num:
             print(f"[SFT] Already reached target {target_sft_num}, stop this generate_sft_data call.")
             break
@@ -397,10 +231,9 @@ def generate_sft_data(task_info_dic, seen_assistant, collected_sft, target_sft_n
             best_run_records = run_records
             print(f"New best code found, success rate: {best_success_rate}")
         
-        # Check if generation was successful（保留原逻辑；只影响打印，不影响 SFT 收集）
+        # Check if generation was successful
         if success_rate >= success_threshold:
             print(f"Successfully generated code for task: {task_info['task_name']}")
-            # 不 break，让它继续尝试多样数据
             break
             
         # Handle failure case
@@ -450,9 +283,9 @@ def main(now_task):
     sft_dir = "sft_data"
     os.makedirs(sft_dir, exist_ok=True)
     sft_path = os.path.join(sft_dir, f"{task_name}.json")
-    seen_assistant = set()   # 记录已经保存过的 model 输出，避免重复
+    seen_assistant = set()   # 记录已经保存过的输出，避免重复
     collected_sft = 0
-    conversations = []       # 最终写入 JSON 里的 data
+    conversations = []       # JSON data
 
     while collected_sft < target_sft_num:
         print(f"\n=== generate_sft_data run {collected_sft+1}/{target_sft_num} for task {task_name} ===")
