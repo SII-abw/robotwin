@@ -13,6 +13,7 @@ tasks = [
     'put_object_cabinet', 'rotate_qrcode', 'scan_object', 'shake_bottle', 'shake_bottle_horizontally',
     'stack_blocks_three', 'stack_blocks_two', 'stack_bowls_three', 'stack_bowls_two', 'stamp_seal',
     'turn_switch'
+    # "place_mouse_scale", "place_stapler_scale", "place_bell_scale"
 ]
 
 # 51 tasks in total
@@ -21,7 +22,8 @@ for task in tasks:
     print(f"Running task: {task}")
     try:
         subprocess.run(
-            ["bash", "collect_data.sh", task, "demo_randomized", "0"],
+            # ["bash", "collect_data.sh", task, "demo_randomized", "0"],
+            ["python", "code_gen/sft_data.py", task],
             check=True
         )
         print(f"Completed: {task}\n")
