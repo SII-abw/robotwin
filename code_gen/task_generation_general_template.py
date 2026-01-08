@@ -11,60 +11,8 @@ import argparse
 
 # os.environ["CUDA_VISIBLE_DEVICES"] = "0" 
 
-# 定义所有需要替换的参数键
-REQUIRED_KEYS = [
-    'tgt_object',
-    'pre_grasp_dis',
-    'grasp_dis',
-    'contract_point_id_grasp',
-    'move_by_displacement_z',
-    'target',
-    'target_func_point_id',
-    'functional_point_id',
-    'place_pre_dis',
-    'place_dis'
-]
-
-def generate_pick_and_place_code(json_string: str) -> str:    
-    # 1. 尝试解析JSON
-    try:
-        if "```json" in json_string:
-            parts = json_string.split("```json")
-            # 取分割后的第二部分，再去除结尾的```标记及可能的空白字符
-            json_string = parts[1].rsplit("```", 1)[0].strip()
-        params = json.loads(json_string)
-    except json.JSONDecodeError as e:
-        print(json_string)
-        raise ValueError(f"Invalid JSON format provided. Error: {e}")
-
-    # 2. 检查是否为字典
-    if not isinstance(params, dict):
-        raise ValueError(f"Invalid JSON type. Expected a dictionary (object), but got {type(params).__name__}.")
-
-    # 3. 检查所有必需的键
-    missing_keys = []
-    for key in REQUIRED_KEYS:
-        if key not in params:
-            missing_keys.append(key)
-            
-    if missing_keys:
-        raise ValueError(f"Missing required parameters in JSON: {', '.join(missing_keys)}")
-
-    # 4. 生成代码
-    code = PICK_AND_PLACE_CODE_EXAMPLE
-    
-    for key in REQUIRED_KEYS:
-        value = params[key]
-                
-        placeholder_line = f"{key}=PLACEHOLDER"
-        replacement_line = f"{key}={value}"
-        
-        code = code.replace(placeholder_line, replacement_line)
-
-    return code,json_string
-
-
 def generate_gpt_task_code(task_name: str):
+    """Create initial code for LLM to generate"""
     module = importlib.import_module(f"envs.{task_name}")
     task_class = getattr(module, task_name)
     play_once_code = inspect.getsource(task_class.play_once)
@@ -139,33 +87,13 @@ def generate_code(task_info, las_error=None, message=None):
             f"# Actor List: \n{actor_list}\n\n"
         )
     else:
-#         # First attempt case - create initial code file
-#         res = f'''
-# from envs._base_task import Base_Task
-# from envs.{task_name} import {task_name}
-# from envs.utils import *
-# import sapien
-
-# class gpt_{task_name}({task_name}):
-#     def play_once(self):
-#         pass
-#         '''
+        # First attempt case - create initial code file
         res = generate_gpt_task_code(task_name)
 
         file_name = f"envs_gen/gpt_{task_name}.py"
         with open(file_name, 'w',encoding='utf-8') as file:
             file.write(res)
 
-        # Construct full prompt with all necessary information
-        # Prompt = (
-        #     f"{BASIC_INFO}\n\n"
-        #     f"# Task description: \n{task_description}\n\n"
-        #     f"# Actor List: \n{actor_list}\n\n"
-        #     f"# Available API: \n{available_env_function}\n\n"
-        #     f"# Function Example: \n{function_example}\n\n"
-        #     f"# Code Template:\n{PICK_AND_PLACE_CODE_EXAMPLE}"
-        #     f"# Current Json:\n{current_json}"
-        # )
         Prompt = (
             f"{BASIC_INFO}\n\n"
             f"# Task description: \n{task_description}\n\n"
