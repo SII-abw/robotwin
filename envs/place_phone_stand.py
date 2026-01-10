@@ -107,6 +107,11 @@ class place_phone_stand(Base_Task):
 
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        # print(f"\nLeft Right Gripper Init Val: {self.robot.get_left_gripper_val()}, {self.robot.get_right_gripper_val()}")
+        self.together_open_gripper(save_freq=None)
+        # print(f"Left Right Gripper Init Val: {self.robot.get_left_gripper_val()}, {self.robot.get_right_gripper_val()}\n")
+
         # Determine which arm to use based on phone's position (left if phone is on left side, else right)
         arm_tag = ArmTag("left" if self.phone.get_pose().p[0] < 0 else "right")
 
