@@ -1,9 +1,16 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
 from copy import deepcopy
 import numpy as np
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_bread_basket(Base_Task):
@@ -12,84 +19,82 @@ class place_bread_basket(Base_Task):
         super()._init_task_env_(**kwargs)
 
     def load_actors(self):
-        rand_pos = rand_pose(
-            xlim=[0.0, 0.0],
-            ylim=[-0.2, -0.2],
-            qpos=[0.5, 0.5, 0.5, 0.5],
+        # ==============================================================================
+        # 1. Place Breadbasket (Center-Front)
+        # ==============================================================================
+        # Original code forced it to [0.0, -0.2]. We keep it close to that but safe.
+        self.basket_id = np.random.choice([0, 1, 2, 3, 4])
+        
+        basket_pose = get_random_safe_pose(
+            self,
+            xlim=[-0.02, 0.02],    # Very narrow X range (Center)
+            ylim=[-0.22, -0.18],   # Narrow Y range (Front)
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original orientation
             rotate_rand=True,
             rotate_lim=[0, 3.14, 0],
+            padding=0.1            # Basket is large
         )
-        id_list = [0, 1, 2, 3, 4]
-        self.basket_id = np.random.choice(id_list)
+
         self.breadbasket = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=basket_pose,
             modelname="076_breadbasket",
-            convex=True,
             model_id=self.basket_id,
+            convex=True,
         )
+        
+        self.add_prohibit_area(self.breadbasket, padding=0.05)
 
-        breadbasket_pose = self.breadbasket.get_pose()
-        self.bread: list[Actor] = []
+        # ==============================================================================
+        # 2. Place 2 Pieces of Bread (Opposite Sides)
+        # ==============================================================================
+        self.bread = []
         self.bread_id = []
+        
+        # We will place one bread on the LEFT and one on the RIGHT.
+        # This satisfies "abs(x) > 0.15" AND "distance between breads" automatically.
+        sides = ["left", "right"]
+        np.random.shuffle(sides) # Randomize which side gets processed first (optional)
 
-        for i in range(2):
-            rand_pos = rand_pose(
-                xlim=[-0.27, 0.27],
+        for i, side in enumerate(sides):
+            # Define safe zones away from the center basket
+            if side == "left":
+                # Original constraint abs(x) > 0.15 means x < -0.15
+                current_xlim = [-0.27, -0.18]
+            else:
+                # x > 0.15
+                current_xlim = [0.18, 0.27]
+
+            # get_random_safe_pose checks against: Microwave, Skillet, Basket, and Bread[0]
+            bread_pose = get_random_safe_pose(
+                self,
+                xlim=current_xlim,
                 ylim=[-0.2, 0.05],
                 qpos=[0.707, 0.707, 0.0, 0.0],
                 rotate_rand=True,
                 rotate_lim=[0, np.pi / 4, 0],
+                padding=0.06 # Bread size
             )
-            try_num = 0
-            while True:
-                pd = True
-                try_num += 1
-                if try_num > 50:
-                    try_num = -1
-                    break
-                try_num0 = 0
-                while (abs(rand_pos.p[0]) < 0.15 or ((rand_pos.p[0] - breadbasket_pose.p[0])**2 +
-                                                     (rand_pos.p[1] - breadbasket_pose.p[1])**2) < 0.01):
-                    try_num0 += 1
-                    rand_pos = rand_pose(
-                        xlim=[-0.27, 0.27],
-                        ylim=[-0.2, 0.05],
-                        qpos=[0.707, 0.707, 0.0, 0.0],
-                        rotate_rand=True,
-                        rotate_lim=[0, np.pi / 4, 0],
-                    )
-                    if try_num0 > 50:
-                        try_num = -1
-                        break
-                if try_num == -1:
-                    break
-                for j in range(len(self.bread)):
-                    peer_pose = self.bread[j].get_pose()
-                    if ((peer_pose.p[0] - rand_pos.p[0])**2 + (peer_pose.p[1] - rand_pos.p[1])**2) < 0.01:
-                        pd = False
-                        break
-                if pd:
-                    break
-            if try_num == -1:
-                break
+
             id_list = [0, 1, 3, 5, 6]
-            self.bread_id.append(np.random.choice(id_list))
+            b_id = np.random.choice(id_list)
+            self.bread_id.append(b_id)
+
             bread_actor = create_actor(
-                scene=self,
-                pose=rand_pos,
+                self,
+                pose=bread_pose,
                 modelname="075_bread",
                 convex=True,
-                model_id=self.bread_id[i],
+                model_id=b_id,
             )
             self.bread.append(bread_actor)
 
-        for i in range(len(self.bread)):
-            self.add_prohibit_area(self.bread[i], padding=0.03)
+            self.add_prohibit_area(bread_actor, padding=0.03)
 
-        self.add_prohibit_area(self.breadbasket, padding=0.05)
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
 
         def remove_bread(id, num):
             arm_tag = ArmTag("right" if self.bread[id].get_pose().p[0] > 0 else "left")

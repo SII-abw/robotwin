@@ -1,9 +1,16 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
 from ._GLOBAL_CONFIGS import *
 from copy import deepcopy
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_cans_plasticbox(Base_Task):
@@ -11,69 +18,97 @@ class place_cans_plasticbox(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+    
     def load_actors(self):
-        rand_pos_1 = rand_pose(
-            xlim=[-0.0, 0.0],
-            ylim=[-0.15, -0.1],
-            qpos=[0.5, 0.5, 0.5, 0.5],
-            rotate_rand=True,
-            rotate_lim=[0, 0, 0],
+        # ==============================================================================
+        # 1. Place Plastic Box (Center Target)
+        # ==============================================================================
+        self.plasticbox_id = np.random.choice([3, 5])
+
+        # Original constraint was strict [-0.0, 0.0]. 
+        # We relax it slightly to [-0.01, 0.01] to allow the safety check 
+        # a tiny bit of flexibility if exact 0.0 is numerically "occupied".
+        box_pose = get_random_safe_pose(
+            self,
+            xlim=[-0.01, 0.01],    # Center
+            ylim=[-0.15, -0.1],    # Front-ish
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original orientation
+            rotate_rand=True,      # Original was True
+            rotate_lim=[0, 0, 0],  # Original was [0,0,0] (effectively no extra rotation)
+            padding=0.12           # Box is approx 20cm wide
         )
 
-        self.plasticbox_id = np.random.choice([3, 5], 1)[0]
-
         self.plasticbox = create_actor(
-            scene=self,
-            pose=rand_pos_1,
+            self,
+            pose=box_pose,
             modelname="062_plasticbox",
-            convex=True,
             model_id=self.plasticbox_id,
+            convex=True,
         )
         self.plasticbox.set_mass(0.05)
 
-        rand_pos_2 = rand_pose(
+        self.add_prohibit_area(self.plasticbox, padding=0.05)
+
+        # ==============================================================================
+        # 2. Place Object 1 (Left Can)
+        # ==============================================================================
+        self.object1_id = np.random.choice([0, 1, 2, 3, 5, 6])
+
+        # Left Side Constraint: [-0.25, -0.15]
+        pose_1 = get_random_safe_pose(
+            self,
             xlim=[-0.25, -0.15],
             ylim=[-0.15, -0.07],
             qpos=[0.5, 0.5, 0.5, 0.5],
             rotate_rand=True,
             rotate_lim=[0, 0, 0],
+            padding=0.06 # Can radius + buffer
         )
-
-        self.object1_id = np.random.choice([0, 1, 2, 3, 5, 6], 1)[0]
 
         self.object1 = create_actor(
-            scene=self,
-            pose=rand_pos_2,
+            self,
+            pose=pose_1,
             modelname="071_can",
-            convex=True,
             model_id=self.object1_id,
+            convex=True,
         )
         self.object1.set_mass(0.05)
+        
+        # Register Object 1
+        self.add_prohibit_area(self.object1, padding=0.05)
 
-        rand_pos_3 = rand_pose(
+        # ==============================================================================
+        # 3. Place Object 2 (Right Can)
+        # ==============================================================================
+        self.object2_id = np.random.choice([0, 1, 2, 3, 5, 6])
+
+        # Right Side Constraint: [0.15, 0.25]
+        pose_2 = get_random_safe_pose(
+            self,
             xlim=[0.15, 0.25],
             ylim=[-0.15, -0.07],
             qpos=[0.5, 0.5, 0.5, 0.5],
             rotate_rand=True,
             rotate_lim=[0, 0, 0],
+            padding=0.06
         )
 
-        self.object2_id = np.random.choice([0, 1, 2, 3, 5, 6], 1)[0]
-
         self.object2 = create_actor(
-            scene=self,
-            pose=rand_pos_3,
+            self,
+            pose=pose_2,
             modelname="071_can",
-            convex=True,
             model_id=self.object2_id,
+            convex=True,
         )
         self.object2.set_mass(0.05)
 
-        self.add_prohibit_area(self.plasticbox, padding=0.1)
-        self.add_prohibit_area(self.object1, padding=0.05)
         self.add_prohibit_area(self.object2, padding=0.05)
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         arm_tag_left = ArmTag("left")
         arm_tag_right = ArmTag("right")
 

@@ -2,6 +2,14 @@ from ._base_task import Base_Task
 from .utils import *
 import numpy as np
 from ._GLOBAL_CONFIGS import *
+import sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class hanging_mug(Base_Task):
@@ -10,35 +18,63 @@ class hanging_mug(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
+        # ==============================================================================
+        # 1. Place Mug (Context-Aware)
+        # ==============================================================================
         self.mug_id = np.random.choice([i for i in range(10)])
-        self.mug = rand_create_actor(
+
+        # Original constraints: Left side ([-0.25, -0.1]), Center-ish Y ([-0.05, 0.05])
+        mug_pose = get_random_safe_pose(
             self,
             xlim=[-0.25, -0.1],
             ylim=[-0.05, 0.05],
-            ylim_prop=True,
-            modelname="039_mug",
+            qpos=[0.707, 0.707, 0, 0], # Original base orientation
             rotate_rand=True,
-            rotate_lim=[0, 1.57, 0],
-            qpos=[0.707, 0.707, 0, 0],
-            convex=True,
-            model_id=self.mug_id,
+            rotate_lim=[0, 1.57, 0],   # Original rotation limit (up to 90 deg)
+            padding=0.08               # Mug padding
         )
 
-        rack_pose = rand_pose(
+        self.mug = create_actor(
+            self,
+            pose=mug_pose,
+            modelname="039_mug",
+            model_id=self.mug_id,
+            convex=True,
+        )
+
+        self.add_prohibit_area(self.mug, padding=0.05)
+
+        # ==============================================================================
+        # 2. Place Rack (Context-Aware)
+        # ==============================================================================
+        # Original constraints: Right/Back side ([0.1, 0.3]), Positive Y ([0.13, 0.17])
+        rack_pose = get_random_safe_pose(
+            self,
             xlim=[0.1, 0.3],
             ylim=[0.13, 0.17],
+            qpos=[-0.22, -0.22, 0.67, 0.67], # Specific rack orientation
             rotate_rand=True,
             rotate_lim=[0, 0.2, 0],
-            qpos=[-0.22, -0.22, 0.67, 0.67],
+            padding=0.12 # Rack is larger, needs more padding
         )
 
-        self.rack = create_actor(self, pose=rack_pose, modelname="040_rack", is_static=True, convex=True)
+        self.rack = create_actor(
+            self,
+            pose=rack_pose,
+            modelname="040_rack",
+            is_static=True,
+            convex=True
+        )
 
-        self.add_prohibit_area(self.mug, padding=0.1)
-        self.add_prohibit_area(self.rack, padding=0.1)
+        self.add_prohibit_area(self.rack, padding=0.05)
+
         self.middle_pos = [0.0, -0.15, 0.75, 1, 0, 0, 0]
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Initialize arm tags for grasping and hanging
         grasp_arm_tag = ArmTag("left")
         hang_arm_tag = ArmTag("right")

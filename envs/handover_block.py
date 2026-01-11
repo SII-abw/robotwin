@@ -1,8 +1,15 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
 from ._GLOBAL_CONFIGS import *
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class handover_block(Base_Task):
@@ -10,43 +17,69 @@ class handover_block(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
-        rand_pos = rand_pose(
-            xlim=[-0.25, -0.05],
-            ylim=[0, 0.25],
-            zlim=[0.842],
-            qpos=[0.981, 0, 0, 0.195],
+        # ==============================================================================
+        # 1. Place Long Red Box (The Object to Move)
+        # ==============================================================================
+        # Original constraints: Left side ([-0.25, -0.05]), Positive Y ([0, 0.25])
+        # This places it slightly "behind" the center line, away from the user.
+        
+        box_pose = get_random_safe_pose(
+            self,
+            xlim=[-0.25, -0.05],    # Left side
+            ylim=[0.0, 0.25],       # Further back on the table
+            zlim=[0.842],           # Height for the long box
+            qpos=[0.981, 0, 0, 0.195], # Specific tilt/orientation
             rotate_rand=True,
             rotate_lim=[0, 0, 0.2],
+            padding=0.1             # Box is tall/long, needs padding
         )
+
         self.box = create_box(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=box_pose,
             half_size=(0.03, 0.03, 0.1),
             color=(1, 0, 0),
             name="box",
             boxtype="long",
         )
 
-        rand_pos = rand_pose(
-            xlim=[0.1, 0.25],
-            ylim=[0.15, 0.2],
+        # Register Box as Obstacle
+        self.add_prohibit_area(self.box, padding=0.1)
+
+        # ==============================================================================
+        # 2. Place Blue Target Pad
+        # ==============================================================================
+        # Original constraints: Right side ([0.1, 0.25]), Positive Y ([0.15, 0.2])
+        
+        target_pose = get_random_safe_pose(
+            self,
+            xlim=[0.1, 0.25],       # Right side
+            ylim=[0.15, 0.2],       # Back right corner area
+            qpos=[1, 0, 0, 0],      # Flat orientation (default)
+            rotate_rand=False,      # Keep it aligned
+            padding=0.08            # Target is 10x10cm (half_size 0.05), so 8cm padding is good
         )
 
         self.target = create_box(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=target_pose,
             half_size=(0.05, 0.05, 0.005),
             color=(0, 0, 1),
             name="target",
             is_static=True,
         )
 
-        self.add_prohibit_area(self.box, padding=0.1)
-        self.add_prohibit_area(self.target, padding=0.1)
+        self.add_prohibit_area(self.target, padding=0.05)
+        
         self.block_middle_pose = [0, 0.0, 0.9, 0, 1, 0, 0]
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use for grasping based on box position
         grasp_arm_tag = ArmTag("left" if self.box.get_pose().p[0] < 0 else "right")
         # The other arm will be used for placing

@@ -2,10 +2,17 @@ import glob
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
 from ._GLOBAL_CONFIGS import *
 from copy import deepcopy
 import numpy as np
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_a2b_left(Base_Task):
@@ -14,8 +21,14 @@ class place_a2b_left(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
+        import glob
+        import os
 
+        # ==============================================================================
+        # Helper: Get Available Model IDs
+        # ==============================================================================
         def get_available_model_ids(modelname):
+            # Adjust path if necessary relative to your project root
             asset_path = os.path.join("assets/objects", modelname)
             json_files = glob.glob(os.path.join(asset_path, "model_data*.json"))
 
@@ -30,97 +43,101 @@ class place_a2b_left(Base_Task):
             return available_ids
 
         object_list = [
-            "047_mouse",
-            "048_stapler",
-            "050_bell",
-            "057_toycar",
-            "073_rubikscube",
-            "075_bread",
-            "077_phone",
-            "081_playingcards",
-            "086_woodenblock",
-            "112_tea-box",
-            "113_coffee-box",
-            "107_soap",
+            "047_mouse", "048_stapler", "050_bell", "057_toycar",
+            "073_rubikscube", "075_bread", "077_phone", "081_playingcards",
+            "086_woodenblock", "112_tea-box", "113_coffee-box", "107_soap",
         ]
 
-        try_num, try_lim = 0, 100
-        while try_num <= try_lim:
-            rand_pos = rand_pose(
-                xlim=[-0.22, 0.22],
-                ylim=[-0.2, 0.0],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-            )
-            if rand_pos.p[0] > 0:
-                xlim = [0.18, 0.23]
-            else:
-                xlim = [-0.1, 0.1]
-            target_rand_pose = rand_pose(
-                xlim=xlim,
-                ylim=[-0.2, 0.0],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-            )
-            while (np.sqrt((target_rand_pose.p[0] - rand_pos.p[0])**2 + (target_rand_pose.p[1] - rand_pos.p[1])**2)
-                   < 0.1) or (np.abs(target_rand_pose.p[1] - rand_pos.p[1]) < 0.1):
-                target_rand_pose = rand_pose(
-                    xlim=xlim,
-                    ylim=[-0.2, 0.0],
-                    qpos=[0.5, 0.5, 0.5, 0.5],
-                    rotate_rand=True,
-                    rotate_lim=[0, 3.14, 0],
-                )
-            try_num += 1
-
-            distance = np.sqrt(np.sum((rand_pos.p[:2] - target_rand_pose.p[:2])**2))
-
-            if distance > 0.19 or rand_pos.p[0] > target_rand_pose.p[0]:
-                break
-
-        if try_num > try_lim:
-            raise "Actor create limit!"
-
+        # ==============================================================================
+        # 1. Select Two Distinct Objects
+        # ==============================================================================
         self.selected_modelname_A = np.random.choice(object_list)
+        available_ids_A = get_available_model_ids(self.selected_modelname_A)
+        if not available_ids_A:
+            # Fallback if assets are missing
+            print(f"Warning: No assets for {self.selected_modelname_A}, defaulting to 0")
+            available_ids_A = [0]
+        self.selected_model_id_A = np.random.choice(available_ids_A)
 
-        available_model_ids = get_available_model_ids(self.selected_modelname_A)
-        if not available_model_ids:
-            raise ValueError(f"No available model_data.json files found for {self.selected_modelname_A}")
+        # Pick B such that it is different from A
+        self.selected_modelname_B = np.random.choice(object_list)
+        while self.selected_modelname_B == self.selected_modelname_A:
+            self.selected_modelname_B = np.random.choice(object_list)
+            
+        available_ids_B = get_available_model_ids(self.selected_modelname_B)
+        if not available_ids_B:
+            available_ids_B = [0]
+        self.selected_model_id_B = np.random.choice(available_ids_B)
 
-        self.selected_model_id_A = np.random.choice(available_model_ids)
+        # ==============================================================================
+        # 2. Place Object A (Context-Aware)
+        # ==============================================================================
+        # We explicitly pick a side (Left or Right) to avoid the center
+        if np.random.rand() < 0.5:
+            xlim_A = [-0.25, -0.1] # Left
+        else:
+            xlim_A = [0.1, 0.25]   # Right
+
+        pose_A = get_random_safe_pose(
+            self,
+            xlim=xlim_A,
+            ylim=[-0.2, 0.0],
+            qpos=[0.5, 0.5, 0.5, 0.5],
+            rotate_rand=True,
+            rotate_lim=[0, 3.14, 0],
+            padding=0.08
+        )
+
         self.object = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=pose_A,
             modelname=self.selected_modelname_A,
             convex=True,
             model_id=self.selected_model_id_A,
         )
+        self.object.set_mass(0.05)
+        
+        self.add_prohibit_area(self.object, padding=0.05)
 
-        self.selected_modelname_B = np.random.choice(object_list)
-        while self.selected_modelname_B == self.selected_modelname_A:
-            self.selected_modelname_B = np.random.choice(object_list)
+        # ==============================================================================
+        # 3. Place Object B (Target Object) - Ensured Distance
+        # ==============================================================================
+        # To satisfy distance > 0.19 robustly, we place B on the OPPOSITE side of A.
+        # If A is Left, B is Right. If A is Right, B is Left.
+        
+        if pose_A.p[0] < 0: 
+            xlim_B = [0.1, 0.25]    # A is Left -> B is Right
+        else:
+            xlim_B = [-0.25, -0.1]  # A is Right -> B is Left
 
-        available_model_ids = get_available_model_ids(self.selected_modelname_B)
-        if not available_model_ids:
-            raise ValueError(f"No available model_data.json files found for {self.selected_modelname_B}")
-
-        self.selected_model_id_B = np.random.choice(available_model_ids)
+        # Get Safe Pose for B
+        # get_random_safe_pose will ensures it doesn't hit Microwave, Skillet, or Object A
+        pose_B = get_random_safe_pose(
+            self,
+            xlim=xlim_B,
+            ylim=[-0.2, 0.0],
+            qpos=[0.5, 0.5, 0.5, 0.5],
+            rotate_rand=True,
+            rotate_lim=[0, 3.14, 0],
+            padding=0.08
+        )
 
         self.target_object = create_actor(
-            scene=self,
-            pose=target_rand_pose,
+            self,
+            pose=pose_B,
             modelname=self.selected_modelname_B,
             convex=True,
             model_id=self.selected_model_id_B,
         )
-        self.object.set_mass(0.05)
         self.target_object.set_mass(0.05)
-        self.add_prohibit_area(self.object, padding=0.05)
-        self.add_prohibit_area(self.target_object, padding=0.1)
+
+        self.add_prohibit_area(self.target_object, padding=0.05)
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use based on object's x position
         arm_tag = ArmTag("right" if self.object.get_pose().p[0] > 0 else "left")
 

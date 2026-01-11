@@ -1,8 +1,15 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
 from copy import deepcopy
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class move_can_pot(Base_Task):
@@ -11,65 +18,101 @@ class move_can_pot(Base_Task):
         super()._init_task_env_(**kwargs)
 
     def load_actors(self):
+        # ==============================================================================
+        # 1. Place Kitchen Pot (The Recipient)
+        # ==============================================================================
         self.pot_id = np.random.randint(0, 7)
-        self.pot = rand_create_sapien_urdf_obj(
-            scene=self,
-            modelname="060_kitchenpot",
-            modelid=self.pot_id,
-            xlim=[0.0, 0.0],
-            ylim=[0.0, 0.0],
+        
+        # Place Pot safely near the center (but checking for collisions)
+        # We allow a small deviation [-0.05, 0.05]
+        pot_pose = get_random_safe_pose(
+            self,
+            xlim=[-0.05, 0.05],
+            ylim=[-0.05, 0.05],
+            qpos=[0, 0, 0, 1],
             rotate_rand=True,
             rotate_lim=[0, 0, np.pi / 8],
-            qpos=[0, 0, 0, 1],
+            padding=0.15 # Pot is wide
         )
-        pot_pose = self.pot.get_pose()
-        rand_pos = rand_pose(
-            xlim=[-0.3, 0.3],
-            ylim=[0.05, 0.15],
+        
+        self.pot = create_actor(
+            self,
+            pose=pot_pose,
+            modelname="060_kitchenpot",
+            model_id=self.pot_id,
+            convex=True,
+        )
+        
+        # Register Pot
+        self.add_prohibit_area(self.pot, padding=0.03)
+        self.orig_z = pot_pose.p[2]
+
+        # ==============================================================================
+        # 2. Place Sauce Can (The Tool)
+        # ==============================================================================
+        id_list = [0, 2, 4, 5, 6]
+        self.can_id = np.random.choice(id_list)
+
+        # Constraint: Distance > 0.3m (0.09 squared) AND |x| > 0.2
+        # We ensure this by picking the side OPPOSITE to the pot, or far out.
+        # If Pot is roughly at 0, Can needs to be < -0.3 or > 0.3
+        
+        if pot_pose.p[0] >= 0:
+            # Pot is slightly right or center -> Place Can Far Left
+            can_xlim = [-0.38, -0.31]
+        else:
+            # Pot is slightly left -> Place Can Far Right
+            can_xlim = [0.31, 0.38]
+
+        can_pose = get_random_safe_pose(
+            self,
+            xlim=can_xlim,
+            ylim=[0.05, 0.15], # User's original Y constraint
             qpos=[0.5, 0.5, 0.5, 0.5],
             rotate_rand=True,
             rotate_lim=[0, np.pi / 4, 0],
+            padding=0.08 # Can size
         )
-        while abs(rand_pos.p[0]) < 0.2 or (((pot_pose.p[0] - rand_pos.p[0])**2 +
-                                            (pot_pose.p[1] - rand_pos.p[1])**2) < 0.09):
-            rand_pos = rand_pose(
-                xlim=[-0.3, 0.3],
-                ylim=[0.05, 0.15],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                rotate_rand=True,
-                rotate_lim=[0, np.pi / 4, 0],
-            )
-        id_list = [0, 2, 4, 5, 6]
-        self.can_id = np.random.choice(id_list)
+
         self.can = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=can_pose,
             modelname="105_sauce-can",
-            convex=True,
             model_id=self.can_id,
+            convex=True,
         )
-        self.arm_tag = ArmTag("right" if self.can.get_pose().p[0] > 0 else "left")
-        self.add_prohibit_area(self.pot, padding=0.03)
-        self.add_prohibit_area(self.can, padding=0.1)
-        pot_x, pot_y = self.pot.get_pose().p[0], self.pot.get_pose().p[1]
+        
+        self.add_prohibit_area(self.can, padding=0.05)
+
+        # ==============================================================================
+        # 3. Setup Task Logic (Arm Tags & Targets)
+        # ==============================================================================
+        # Determine arm based on Can's X position
+        self.arm_tag = ArmTag("right" if can_pose.p[0] > 0 else "left")
+
+        pot_x, pot_y = pot_pose.p[0], pot_pose.p[1]
+
+        # Define protected area for arm trajectory
         if self.arm_tag == "left":
             self.prohibited_area.append([pot_x - 0.15, pot_y - 0.1, pot_x, pot_y + 0.1])
         else:
             self.prohibited_area.append([pot_x, pot_y - 0.1, pot_x + 0.15, pot_y + 0.1])
-        self.orig_z = self.pot.get_pose().p[2]
 
-        # Get pot's current pose and calculate target pose for placing the can
-        pot_pose = self.pot.get_pose()
+        # Calculate Target Pose for pouring relative to the Pot
+        # If Left Arm, target is to the Left of Pot, etc.
+        offset = 0.18
+        target_x = pot_x - offset if self.arm_tag == "left" else pot_x + offset
+        
         self.target_pose = sapien.Pose(
-            [
-                pot_pose.p[0] - 0.18 if self.arm_tag == "left" else pot_pose.p[0] + 0.18,
-                pot_pose.p[1],
-                0.741 + self.table_z_bias,
-            ],
-            pot_pose.q,
+            [target_x, pot_y, 0.741 + self.table_z_bias],
+            pot_pose.q
         )
+        
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         arm_tag = self.arm_tag
         # Grasp the can with specified pre-grasp distance
         self.move(self.grasp_actor(self.can, arm_tag=arm_tag, pre_grasp_dis=0.05))

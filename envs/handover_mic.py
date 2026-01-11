@@ -2,40 +2,61 @@ from ._base_task import Base_Task
 from .utils import *
 from ._GLOBAL_CONFIGS import *
 
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
+
 
 class handover_mic(Base_Task):
 
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
-        rand_pos = rand_pose(
-            xlim=[-0.2, 0.2],
+        # ==============================================================================
+        # 1. Place Microphone (Context-Aware)
+        # ==============================================================================
+        self.microphone_id = np.random.choice([0, 4, 5])
+
+        # Constraint: Avoid center (abs(x) < 0.15)
+        # We explicitly pick a side to enforce this efficiently.
+        if np.random.rand() < 0.5:
+            mic_xlim = [-0.25, -0.15] # Left side
+        else:
+            mic_xlim = [0.15, 0.25]   # Right side
+
+        # Get Safe Position
+        # Prevents spawning inside Microwave, Skillet, etc.
+        mic_pose = get_random_safe_pose(
+            self,
+            xlim=mic_xlim,
             ylim=[-0.05, 0.0],
-            qpos=[0.707, 0.707, 0, 0],
-            rotate_rand=False,
+            qpos=[0.707, 0.707, 0, 0], # Original orientation
+            rotate_rand=False,         # Original logic: no random Z-rotation
+            padding=0.08               # Approx 8cm padding
         )
-        while abs(rand_pos.p[0]) < 0.15:
-            rand_pos = rand_pose(
-                xlim=[-0.2, 0.2],
-                ylim=[-0.05, 0.0],
-                qpos=[0.707, 0.707, 0, 0],
-                rotate_rand=False,
-            )
-        self.microphone_id = np.random.choice([0, 4, 5], 1)[0]
 
         self.microphone = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=mic_pose,
             modelname="018_microphone",
-            convex=True,
             model_id=self.microphone_id,
+            convex=True,
         )
 
         self.add_prohibit_area(self.microphone, padding=0.07)
+        
         self.handover_middle_pose = [0, -0.05, 0.98, 0, 1, 0, 0]
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Determine the arm to grasp the microphone based on its position
         grasp_arm_tag = ArmTag("right" if self.microphone.get_pose().p[0] > 0 else "left")
         # The opposite arm will be used for the handover

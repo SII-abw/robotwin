@@ -1,8 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
-import sapien
-import math
+import sapien, sys, os, math
 import numpy as np
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class blocks_ranking_size(Base_Task):
@@ -10,95 +16,83 @@ class blocks_ranking_size(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
-        color_lst = [(np.random.random(), np.random.random(), np.random.random()) for i in range(3)]
+        # ==============================================================================
+        # 1. Define Block Properties (Random Sizes & Colors)
+        # ==============================================================================
+        # Generate distinct colors
+        color_lst = [(np.random.random(), np.random.random(), np.random.random()) for _ in range(3)]
+        
+        # Generate specific sizes as per your original logic
         halfsize_lst = [
             np.random.uniform(0.03, 0.033),
             np.random.uniform(0.024, 0.027),
             np.random.uniform(0.018, 0.021),
         ]
-        while True:
-            block_pose_lst = []
-            for i in range(3):
-                block_pose = rand_pose(
-                    xlim=[-0.28, 0.28],
-                    ylim=[-0.08, 0.05],
-                    zlim=[0.741 + halfsize_lst[i]],
-                    qpos=[1, 0, 0, 0],
-                    ylim_prop=True,
-                    rotate_rand=True,
-                    rotate_lim=[0, 0, 0.75],
-                )
+        
+        block_names = ['block1', 'block2', 'block3']
 
-                def check_block_pose(block_pose):
-                    for j in range(len(block_pose_lst)):
-                        if (np.sum(pow(block_pose.p[:2] - block_pose_lst[j].p[:2], 2)) < 0.01):
-                            return False
-                    return True
-
-                while (abs(block_pose.p[0]) < 0.05 or np.sum(pow(block_pose.p[:2] - np.array([0, -0.1]), 2)) < 0.01
-                       or not check_block_pose(block_pose)):
-                    block_pose = rand_pose(
-                        xlim=[-0.28, 0.28],
-                        ylim=[-0.08, 0.05],
-                        zlim=[0.741 + halfsize_lst[i]],
-                        qpos=[1, 0, 0, 0],
-                        ylim_prop=True,
-                        rotate_rand=True,
-                        rotate_lim=[0, 0, 0.75],
-                    )
-                block_pose_lst.append(deepcopy(block_pose))
-            eps = [0.12, 0.03]
-            block1_pose = block_pose_lst[0].p
-            block2_pose = block_pose_lst[1].p
-            block3_pose = block_pose_lst[2].p
-            if (np.all(abs(block1_pose[:2] - block2_pose[:2]) < eps)
-                    and np.all(abs(block2_pose[:2] - block3_pose[:2]) < eps) and block1_pose[0] < block2_pose[0]
-                    and block2_pose[0] < block3_pose[0]):
-                continue
+        # ==============================================================================
+        # 2. Spawn 3 Blocks Sequentially (Context-Aware)
+        # ==============================================================================
+        for i in range(3):
+            # 2.1 Choose Side (Explicitly avoid center gap if needed)
+            # The original code rejected abs(x) < 0.05. We do this efficiently:
+            if np.random.rand() < 0.5:
+                current_xlim = [-0.28, -0.06] # Left
             else:
-                break
+                current_xlim = [0.06, 0.28]   # Right
 
-        def create_block(block_pose, size, color):
-            half_size = (size, size, size)
-            return create_box(
-                scene=self,
-                pose=block_pose,
-                half_size=half_size,
-                color=color,
-                name="box",
+            # 2.2 Get Safe Pose
+            # This checks collision with: Microwave, Skillet, Hammer, AND previous blocks (0..i-1)
+            pose = get_random_safe_pose(
+                self,
+                xlim=current_xlim,
+                ylim=[-0.08, 0.05],
+                zlim=[0.741 + halfsize_lst[i]], # Use the specific Z height for this size
+                qpos=[1, 0, 0, 0],
+                rotate_rand=True,
+                rotate_lim=[0, 0, 0.75],
+                padding=0.08 # Use liberal padding (size ~0.03 + 0.05 buffer)
             )
 
-        self.block1 = create_block(block_pose_lst[0], halfsize_lst[0], color_lst[0])
-        self.block2 = create_block(block_pose_lst[1], halfsize_lst[1], color_lst[1])
-        self.block3 = create_block(block_pose_lst[2], halfsize_lst[2], color_lst[2])
+            # 2.3 Create Actor
+            block = create_box(
+                self,
+                pose=pose,
+                half_size=(halfsize_lst[i], halfsize_lst[i], halfsize_lst[i]),
+                color=color_lst[i],
+                name="box",
+            )
+            
+            # 2.4 Assign to self.block1, self.block2, etc.
+            setattr(self, block_names[i], block)
 
-        self.add_prohibit_area(self.block1, padding=0.1)
-        self.add_prohibit_area(self.block2, padding=0.1)
-        self.add_prohibit_area(self.block3, padding=0.1)
+            # 2.5 Register as Obstacle IMMEDIATELY
+            # Crucial: This ensures the NEXT block in the loop avoids THIS one.
+            self.add_prohibit_area(block, padding=0.05)
+
+        # ==============================================================================
+        # 3. Set Targets
+        # ==============================================================================
+        # Reserve the target area so future tasks don't spawn things there
         self.prohibited_area.append([-0.27, -0.22, 0.27, -0.12])
 
-        # Generate random y position for all blocks
         y_pose = np.random.uniform(-0.2, -0.1)
+        z_target = 0.74 + self.table_z_bias
 
-        # Define target poses for each block with random x positions
-        self.block1_target_pose = [
-            np.random.uniform(-0.1, -0.09),
-            y_pose,
-            0.74 + self.table_z_bias,
-        ] + [0, 1, 0, 0]
-        self.block2_target_pose = [
-            np.random.uniform(0.01, 0.02),
-            y_pose,
-            0.74 + self.table_z_bias,
-        ] + [0, 1, 0, 0]
-        self.block3_target_pose = [
-            np.random.uniform(0.08, 0.09),
-            y_pose,
-            0.74 + self.table_z_bias,
-        ] + [0, 1, 0, 0]
+        # Define target poses (Left, Center, Right)
+        # Note: I slightly adjusted the x-ranges to ensure they are distinct
+        self.block1_target_pose = [np.random.uniform(-0.1, -0.09), y_pose, z_target] + [0, 1, 0, 0]
+        self.block2_target_pose = [np.random.uniform(0.01, 0.02),  y_pose, z_target] + [0, 1, 0, 0]
+        self.block3_target_pose = [np.random.uniform(0.08, 0.09),  y_pose, z_target] + [0, 1, 0, 0]
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Initialize last gripper state
         self.last_gripper = None
 

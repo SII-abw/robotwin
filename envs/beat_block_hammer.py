@@ -1,7 +1,16 @@
+import sys, os
 from ._base_task import Base_Task
 from .utils import *
 import sapien
 from ._GLOBAL_CONFIGS import *
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
+
 
 
 class beat_block_hammer(Base_Task):
@@ -9,51 +18,78 @@ class beat_block_hammer(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
+        # ==============================================================================
+        # 1. Place Hammer (Context-Aware)
+        # ==============================================================================
+        # Original code used a hardcoded pose: [0, -0.06, 0.783]
+        # We need to find a safe spot near that area, but checking for collisions first.
+        
+        # We try to place it centrally, but slightly shifted to avoid direct conflict
+        hammer_pose = get_random_safe_pose(
+            self,
+            xlim=[-0.1, 0.1],      # Center strip
+            ylim=[-0.15, -0.05],   # Close to user
+            zlim=[0.783],
+            qpos=[0, 0, 0.995, 0.105], # Original rotation
+            rotate_rand=False,     # Keep specific orientation
+            padding=0.15           # Hammer is long, needs generous padding
+        )
+
         self.hammer = create_actor(
-            scene=self,
-            pose=sapien.Pose([0, -0.06, 0.783], [0, 0, 0.995, 0.105]),
+            self,
+            pose=hammer_pose,
             modelname="020_hammer",
             convex=True,
             model_id=0,
         )
-        block_pose = rand_pose(
-            xlim=[-0.25, 0.25],
+        self.hammer.set_mass(0.001)
+
+        # Register Hammer as an obstacle
+        self.add_prohibit_area(self.hammer, padding=0.05)
+
+        # ==============================================================================
+        # 2. Place Target Block (Context-Aware)
+        # ==============================================================================
+        # Original Constraint: abs(x) > 0.05 (Don't spawn in dead center)
+        # We use explicit side selection instead of a while loop.
+        
+        if np.random.rand() < 0.5:
+            block_xlim = [-0.25, -0.06] # Left side
+        else:
+            block_xlim = [0.06, 0.25]   # Right side
+
+        # Get Safe Position for Block (Avoids Microwave AND Hammer)
+        block_pose = get_random_safe_pose(
+            self,
+            xlim=block_xlim,
             ylim=[-0.05, 0.15],
-            zlim=[0.76],
+            zlim=[0.76], # Slightly above table
             qpos=[1, 0, 0, 0],
             rotate_rand=True,
             rotate_lim=[0, 0, 0.5],
+            padding=0.06 # Box is 5cm wide + extra buffer
         )
-        while abs(block_pose.p[0]) < 0.05 or np.sum(pow(block_pose.p[:2], 2)) < 0.001:
-            block_pose = rand_pose(
-                xlim=[-0.25, 0.25],
-                ylim=[-0.05, 0.15],
-                zlim=[0.76],
-                qpos=[1, 0, 0, 0],
-                rotate_rand=True,
-                rotate_lim=[0, 0, 0.5],
-            )
 
         self.block = create_box(
-            scene=self,
+            self,
             pose=block_pose,
             half_size=(0.025, 0.025, 0.025),
             color=(1, 0, 0),
             name="box",
             is_static=True,
         )
-        self.hammer.set_mass(0.001)
 
-        self.add_prohibit_area(self.hammer, padding=0.10)
-        self.prohibited_area.append([
-            block_pose.p[0] - 0.05,
-            block_pose.p[1] - 0.05,
-            block_pose.p[0] + 0.05,
-            block_pose.p[1] + 0.05,
-        ])
+        # Register Block as an obstacle
+        # Using the standard helper method instead of manual appending
+        self.add_prohibit_area(self.block, padding=0.05)
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Get the position of the block's functional point
         block_pose = self.block.get_functional_point(0, "pose").p
         # Determine which arm to use based on block position (left if block is on left side, else right)

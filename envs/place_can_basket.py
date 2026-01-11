@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_can_basket(Base_Task):
@@ -9,63 +16,87 @@ class place_can_basket(Base_Task):
     def setup_demo(self, is_test=False, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
+        # ==============================================================================
+        # 1. Setup Logic (Arm & IDs)
+        # ==============================================================================
+        # Determine which arm will perform the task
         self.arm_tag = ArmTag({0: "left", 1: "right"}[np.random.randint(0, 2)])
 
         self.basket_name = "110_basket"
-        self.basket_id = [0, 1][np.random.randint(0, 2)]
+        self.basket_id = np.random.choice([0, 1])
 
-        can_dict = {
-            "071_can": [0, 1, 2, 3, 5, 6],
-        }
+        can_dict = {"071_can": [0, 1, 2, 3, 5, 6]}
         self.can_name = "071_can"
-        self.can_id = can_dict[self.can_name][np.random.randint(0, len(can_dict[self.can_name]))]
+        self.can_id = np.random.choice(can_dict[self.can_name])
 
-        if self.arm_tag == "left":  # can on left
-            self.basket = rand_create_actor(
-                scene=self,
-                modelname=self.basket_name,
-                model_id=self.basket_id,
-                xlim=[0.02, 0.02],
-                ylim=[-0.08, -0.05],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                convex=True,
-            )
-            self.can = rand_create_actor(
-                scene=self,
-                modelname=self.can_name,
-                model_id=self.can_id,
-                xlim=[-0.25, -0.2],
-                ylim=[0.0, 0.1],
-                qpos=[0.707225, 0.706849, -0.0100455, -0.00982061],
-                convex=True,
-            )
-        else:  # can on right
-            self.basket = rand_create_actor(
-                scene=self,
-                modelname=self.basket_name,
-                model_id=self.basket_id,
-                xlim=[-0.02, -0.02],
-                ylim=[-0.08, -0.05],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                convex=True,
-            )
-            self.can = rand_create_actor(
-                scene=self,
-                modelname=self.can_name,
-                model_id=self.can_id,
-                xlim=[0.2, 0.25],
-                ylim=[0.0, 0.1],
-                qpos=[0.707225, 0.706849, -0.0100455, -0.00982061],
-                convex=True,
-            )
-        self.start_height = self.basket.get_pose().p[2]
+        # ==============================================================================
+        # 2. Define Placement Zones based on Arm Tag
+        # ==============================================================================
+        if self.arm_tag == "left":
+            # Can on Left, Basket slightly Right of center
+            can_xlim = [-0.25, -0.2]
+            basket_xlim = [0.01, 0.04]  # Slightly Right
+        else:
+            # Can on Right, Basket slightly Left of center
+            can_xlim = [0.2, 0.25]
+            basket_xlim = [-0.04, -0.01] # Slightly Left
+
+        # ==============================================================================
+        # 3. Place Basket (Context-Aware)
+        # ==============================================================================
+        # Check against Microwave, Skillet, etc.
+        basket_pose = get_random_safe_pose(
+            self,
+            xlim=basket_xlim,
+            ylim=[-0.08, -0.05],
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original basket orientation
+            rotate_rand=False,         # Keep fixed alignment for throwing target
+            padding=0.08               # Basket is ~15cm wide
+        )
+
+        self.basket = create_actor(
+            self,
+            pose=basket_pose,
+            modelname=self.basket_name,
+            model_id=self.basket_id,
+            convex=True,
+        )
         self.basket.set_mass(0.5)
-        self.can.set_mass(0.01)
-        self.add_prohibit_area(self.can, padding=0.1)
+        self.start_height = basket_pose.p[2]
+        
+        # Register Basket immediately
         self.add_prohibit_area(self.basket, padding=0.05)
 
+        # ==============================================================================
+        # 4. Place Can (Context-Aware)
+        # ==============================================================================
+        can_pose = get_random_safe_pose(
+            self,
+            xlim=can_xlim,
+            ylim=[0.0, 0.1],
+            qpos=[0.707225, 0.706849, -0.0100455, -0.00982061], # Specific grasp orientation
+            rotate_rand=False,         # Keep orientation fixed for easier grasping
+            padding=0.05               # Can radius
+        )
+
+        self.can = create_actor(
+            self,
+            pose=can_pose,
+            modelname=self.can_name,
+            model_id=self.can_id,
+            convex=True,
+        )
+        self.can.set_mass(0.01)
+
+        self.add_prohibit_area(self.can, padding=0.05)
+
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Grasp the can with the specified arm
         self.move(self.grasp_actor(self.can, arm_tag=self.arm_tag, pre_grasp_dis=0.05))
 

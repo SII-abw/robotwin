@@ -1,9 +1,16 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math,  sys, os
 from ._GLOBAL_CONFIGS import *
 from copy import deepcopy
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class move_playingcard_away(Base_Task):
@@ -12,37 +19,53 @@ class move_playingcard_away(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
-        rand_pos = rand_pose(
-            xlim=[-0.1, 0.1],
+        # ==============================================================================
+        # 1. Place Playing Cards (Context-Aware)
+        # ==============================================================================
+        self.playingcards_id = np.random.choice([0, 1, 2])
+
+        # Constraint: Avoid center (abs(x) < 0.05)
+        # We explicitly pick a side (Left or Right) within the narrow [-0.1, 0.1] range
+        if np.random.rand() < 0.5:
+            card_xlim = [-0.1, -0.05] # Left slice
+        else:
+            card_xlim = [0.05, 0.1]   # Right slice
+
+        # Checks against Microwave, Skillet, etc.
+        card_pose = get_random_safe_pose(
+            self,
+            xlim=card_xlim,
             ylim=[-0.2, 0.05],
-            qpos=[0.5, 0.5, 0.5, 0.5],
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original base orientation
             rotate_rand=True,
-            rotate_lim=[0, 3.14, 0],
+            rotate_lim=[0, 3.14, 0],   # Full Z rotation
+            padding=0.06               # Padding for the card object
         )
-        while abs(rand_pos.p[0]) < 0.05:
-            rand_pos = rand_pose(
-                xlim=[-0.1, 0.1],
-                ylim=[-0.2, 0.05],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-            )
 
-        self.playingcards_id = np.random.choice([0, 1, 2], 1)[0]
         self.playingcards = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=card_pose,
             modelname="081_playingcards",
-            convex=True,
             model_id=self.playingcards_id,
+            convex=True,
         )
 
+        # ==============================================================================
+        # 2. Register Prohibited Areas
+        # ==============================================================================
+        # Original code reserved a MASSIVE area [-100, 100] in the front.
+        # This prevents any future tasks from placing objects in the front workspace.
         self.prohibited_area.append([-100, -0.3, 100, 0.1])
-        self.add_prohibit_area(self.playingcards, padding=0.1)
+        
+        self.add_prohibit_area(self.playingcards, padding=0.05)
 
-        self.target_pose = self.playingcards.get_pose() # TODO
+        self.target_pose = self.playingcards.get_pose()
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use based on playing cards position
         arm_tag = ArmTag("right" if self.playingcards.get_pose().p[0] > 0 else "left")
 

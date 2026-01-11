@@ -1,9 +1,16 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
 from ._GLOBAL_CONFIGS import *
 from copy import deepcopy
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class grab_roller(Base_Task):
@@ -11,27 +18,43 @@ class grab_roller(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
         ori_qpos = [[0.5, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5], [0, 0, 0.707, 0.707]]
-        self.model_id = np.random.choice([0, 2], 1)[0]
-        rand_pos = rand_pose(
-            xlim=[-0.15, 0.15],
-            ylim=[-0.25, -0.05],
-            qpos=ori_qpos[self.model_id],
+        self.model_id = np.random.choice([0, 2])
+        
+        # Pick the correct orientation for the chosen model ID
+        base_qpos = ori_qpos[self.model_id]
+
+
+        # The xlim=[-0.15, 0.15] targets the CENTER of the table.
+        # This is safe because Task 2 (Bread/Skillet) placed items at x > 0.2 and x < -0.2.
+        # We use get_random_safe_pose just to be sure we don't hit the Microwave.        
+        roller_pose = get_random_safe_pose(
+            self,
+            xlim=[-0.15, 0.15],     # Target the central gap
+            ylim=[-0.25, -0.05],    # Close to user
+            qpos=base_qpos,
             rotate_rand=True,
-            rotate_lim=[0, 0.8, 0],
-        )
-        self.roller = create_actor(
-            scene=self,
-            pose=rand_pos,
-            modelname="102_roller",
-            convex=True,
-            model_id=self.model_id,
+            rotate_lim=[0, 0.8, 0], # Original rotation logic
+            padding=0.1             # Roller is cylindrical, approx 10cm padding
         )
 
-        self.add_prohibit_area(self.roller, padding=0.1)
+        self.roller = create_actor(
+            self,
+            pose=roller_pose,
+            modelname="102_roller",
+            model_id=self.model_id,
+            convex=True,
+        )
+
+        self.add_prohibit_area(self.roller, padding=0.05)
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Initialize arm tags for left and right arms
         left_arm_tag = ArmTag("left")
         right_arm_tag = ArmTag("right")

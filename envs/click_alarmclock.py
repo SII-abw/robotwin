@@ -2,7 +2,14 @@ from copy import deepcopy
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class click_alarmclock(Base_Task):
@@ -10,35 +17,48 @@ class click_alarmclock(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
-    def load_actors(self):
-        rand_pos = rand_pose(
-            xlim=[-0.25, 0.25],
-            ylim=[-0.2, 0.0],
-            qpos=[0.5, 0.5, 0.5, 0.5],
-            rotate_rand=True,
-            rotate_lim=[0, 3.14, 0],
-        )
-        while abs(rand_pos.p[0]) < 0.05:
-            rand_pos = rand_pose(
-                xlim=[-0.25, 0.25],
-                ylim=[-0.2, 0.0],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-            )
 
-        self.alarmclock_id = np.random.choice([1, 3], 1)[0]
-        self.alarm = create_actor(
-            scene=self,
-            pose=rand_pos,
-            modelname="046_alarm-clock",
-            convex=True,
-            model_id=self.alarmclock_id,
-            is_static=True,
+    def load_actors(self):
+        # ==============================================================================
+        # 1. Place Alarm Clock (Context-Aware)
+        # ==============================================================================
+        self.alarmclock_id = np.random.choice([1, 3])
+
+        # Constraint: Avoid the center (abs(x) < 0.05)
+        # We handle this efficiently by picking a side first rather than looping.
+        if np.random.rand() < 0.5:
+            target_xlim = [-0.25, -0.05] # Left side
+        else:
+            target_xlim = [0.05, 0.25]   # Right side
+
+        # This prevents the alarm from spawning inside the Microwave or Skillet
+        alarm_pose = get_random_safe_pose(
+            self,
+            xlim=target_xlim,
+            ylim=[-0.2, 0.0],
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original base orientation
+            rotate_rand=True,
+            rotate_lim=[0, 3.14, 0],   # Original rotation limit (full Z rotation)
+            padding=0.08 # Alarm clock is roughly 10-15cm wide, so 8cm padding is safe
         )
+
+        self.alarm = create_actor(
+            self, # Remember: 'self' is the env instance here
+            pose=alarm_pose,
+            modelname="046_alarm-clock",
+            model_id=self.alarmclock_id,
+            convex=True,
+            is_static=True, # Original logic kept it static
+        )
+
+        # Register as Obstacle for any future tasks
         self.add_prohibit_area(self.alarm, padding=0.05)
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use based on alarm clock's position (right if positive x, left otherwise)
         arm_tag = ArmTag("right" if self.alarm.get_pose().p[0] > 0 else "left")
 

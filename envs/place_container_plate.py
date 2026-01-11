@@ -1,6 +1,13 @@
 from ._base_task import Base_Task
 from .utils import *
-import sapien
+import sapien, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_container_plate(Base_Task):
@@ -9,22 +16,31 @@ class place_container_plate(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
-        container_pose = rand_pose(
-            xlim=[-0.28, 0.28],
-            ylim=[-0.1, 0.05],
-            rotate_rand=False,
-            qpos=[0.5, 0.5, 0.5, 0.5],
-        )
-        while abs(container_pose.p[0]) < 0.2:
-            container_pose = rand_pose(
-                xlim=[-0.28, 0.28],
-                ylim=[-0.1, 0.05],
-                rotate_rand=False,
-                qpos=[0.5, 0.5, 0.5, 0.5],
-            )
+        # ==============================================================================
+        # 1. Place Container (Bowl or Cup)
+        # ==============================================================================
         id_list = {"002_bowl": [1, 2, 3, 5], "021_cup": [1, 2, 3, 4, 5, 6, 7]}
         self.actor_name = np.random.choice(["002_bowl", "021_cup"])
         self.container_id = np.random.choice(id_list[self.actor_name])
+
+        # Constraint: abs(x) > 0.2
+        # We explicitly pick a side (Left or Right) to satisfy this efficiently.
+        if np.random.rand() < 0.5:
+            cont_xlim = [-0.28, -0.2] # Left Side
+        else:
+            cont_xlim = [0.2, 0.28]   # Right Side
+
+        # Get Safe Pose
+        # Checks against Microwave, Skillet, etc.
+        container_pose = get_random_safe_pose(
+            self,
+            xlim=cont_xlim,
+            ylim=[-0.1, 0.05],
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original orientation
+            rotate_rand=False,
+            padding=0.08               # Bowl/Cup radius + buffer
+        )
+
         self.container = create_actor(
             self,
             pose=container_pose,
@@ -33,26 +49,43 @@ class place_container_plate(Base_Task):
             convex=True,
         )
 
-        x = 0.05 if self.container.get_pose().p[0] > 0 else -0.05
-        self.plate_id = 0
-        pose = rand_pose(
-            xlim=[x - 0.03, x + 0.03],
+        self.add_prohibit_area(self.container, padding=0.05)
+
+        # ==============================================================================
+        # 2. Place Plate (Target)
+        # ==============================================================================
+        # Logic: If container is Right (>0), plate is slightly Right of center (0.05).
+        #        If container is Left (<0), plate is slightly Left of center (-0.05).
+        # This keeps the plate roughly aligned with the container but closer to the robot.
+        
+        center_offset = 0.05 if container_pose.p[0] > 0 else -0.05
+        
+        # Get Safe Pose for Plate
+        plate_pose = get_random_safe_pose(
+            self,
+            xlim=[center_offset - 0.03, center_offset + 0.03], # Narrow range around offset
             ylim=[-0.15, -0.1],
-            rotate_rand=False,
             qpos=[0.5, 0.5, 0.5, 0.5],
+            rotate_rand=False,
+            padding=0.1 # Plate is wide, needs generous padding
         )
+
+        self.plate_id = 0
         self.plate = create_actor(
             self,
-            pose=pose,
+            pose=plate_pose,
             modelname="003_plate",
-            scale=[0.025, 0.025, 0.025],
+            scale=[0.025, 0.025, 0.025], # Preserving original scale
             is_static=True,
             convex=True,
         )
-        self.add_prohibit_area(self.container, padding=0.1)
-        self.add_prohibit_area(self.plate, padding=0.1)
+
+        self.add_prohibit_area(self.plate, padding=0.05)
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Get container's position to determine which arm to use
         container_pose = self.container.get_pose().p
         # Select arm based on container's x position (right if positive, left if negative)

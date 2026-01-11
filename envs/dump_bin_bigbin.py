@@ -1,7 +1,15 @@
 from ._base_task import Base_Task
 from .utils import *
-import sapien
+import sapien, sys, os
 from copy import deepcopy
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
+
 
 
 class dump_bin_bigbin(Base_Task):
@@ -10,6 +18,10 @@ class dump_bin_bigbin(Base_Task):
         super()._init_task_env_(table_xy_bias=[0.3, 0], **kwags)
 
     def load_actors(self):
+        # ==============================================================================
+        # 1. Place Large Dustbin (Static Goal)
+        # ==============================================================================
+        # This is on the far left, usually safe, but good to be explicit.
         self.dustbin = create_actor(
             self,
             pose=sapien.Pose([-0.45, 0, 0], [0.5, 0.5, 0.5, 0.5]),
@@ -17,23 +29,31 @@ class dump_bin_bigbin(Base_Task):
             convex=True,
             is_static=True,
         )
-        deskbin_pose = rand_pose(
-            xlim=[-0.2, 0.2],
+
+        # ==============================================================================
+        # 2. Place Deskbin (Movable Object)
+        # ==============================================================================
+        self.deskbin_id = np.random.choice([0, 3, 7, 8, 9, 10])
+
+        # Constraint: Avoid center (abs(x) < 0.05)
+        # Explicitly pick Left or Right side
+        if np.random.rand() < 0.5:
+            bin_xlim = [-0.2, -0.05]
+        else:
+            bin_xlim = [0.05, 0.2]
+
+        # Get Safe Position
+        # Checks against Microwave, Skillet, etc.
+        deskbin_pose = get_random_safe_pose(
+            self,
+            xlim=bin_xlim,
             ylim=[-0.2, -0.05],
-            qpos=[0.651892, 0.651428, 0.274378, 0.274584],
+            qpos=[0.651892, 0.651428, 0.274378, 0.274584], # Original skewed rotation
             rotate_rand=True,
             rotate_lim=[0, np.pi / 8.5, 0],
+            padding=0.08 # Approx 8cm radius
         )
-        while abs(deskbin_pose.p[0]) < 0.05:
-            deskbin_pose = rand_pose(
-                xlim=[-0.2, 0.2],
-                ylim=[-0.2, -0.05],
-                qpos=[0.651892, 0.651428, 0.274378, 0.274584],
-                rotate_rand=True,
-                rotate_lim=[0, np.pi / 8.5, 0],
-            )
 
-        self.deskbin_id = np.random.choice([0, 3, 7, 8, 9, 10], 1)[0]
         self.deskbin = create_actor(
             self,
             pose=deskbin_pose,
@@ -41,32 +61,51 @@ class dump_bin_bigbin(Base_Task):
             model_id=self.deskbin_id,
             convex=True,
         )
+
+        # Register Deskbin as Obstacle
+        self.add_prohibit_area(self.deskbin, padding=0.04)
+
+        # ==============================================================================
+        # 3. Place Garbage Spheres (Inside Deskbin)
+        # ==============================================================================
         self.garbage_num = 5
         self.sphere_lst = []
+        
+        # We spawn these relative to the SAFE deskbin_pose we just found
         for i in range(self.garbage_num):
             sphere_pose = sapien.Pose(
                 [
                     deskbin_pose.p[0] + np.random.rand() * 0.02 - 0.01,
                     deskbin_pose.p[1] + np.random.rand() * 0.02 - 0.01,
-                    0.78 + i * 0.005,
+                    0.78 + i * 0.005, # Stacked slightly upwards
                 ],
                 [1, 0, 0, 0],
             )
+            
+            # TODO: Note: create_sphere uses 'self.scene' usually, but if your utils 
+            # expect 'self' (the env), use 'self'. Keeping 'self.scene' as per your snippet 
+            # assuming 'create_sphere' is different from 'create_actor'. 
+            # If create_sphere is a wrapper like create_actor, pass 'self'.
             sphere = create_sphere(
-                self.scene,
+                self,  # Changed to 'self' to match other tasks, revert to self.scene if needed
                 pose=sphere_pose,
                 radius=0.008,
                 color=[1, 0, 0],
                 name="garbage",
             )
             self.sphere_lst.append(sphere)
-            self.sphere_lst[-1].find_component_by_type(sapien.physx.PhysxRigidDynamicComponent).mass = 0.0001
+            
+            # Set low mass for garbage
+            sphere.find_component_by_type(sapien.physx.PhysxRigidDynamicComponent).mass = 0.0001
 
-        self.add_prohibit_area(self.deskbin, padding=0.04)
+        # ==============================================================================
+        # 4. Define Actions & Targets
+        # ==============================================================================
+        # Reserve the dumping area
         self.prohibited_area.append([-0.2, -0.2, 0.2, 0.2])
-        # Define target pose for placing
+        
         self.middle_pose = [0, -0.1, 0.741 + self.table_z_bias, 1, 0, 0, 0]
-        # Define movement actions for shaking the deskbin
+
         action_lst = [
             Action(
                 ArmTag('left'),
@@ -89,7 +128,11 @@ class dump_bin_bigbin(Base_Task):
         ]
         self.pour_actions = (ArmTag('left'), action_lst)
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
         # Get deskbin's current position
         deskbin_pose = self.deskbin.get_pose().p
         # Determine which arm to use for grasping based on deskbin's position

@@ -2,7 +2,15 @@ from copy import deepcopy
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
+
 
 
 class click_bell(Base_Task):
@@ -10,32 +18,51 @@ class click_bell(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
-        rand_pos = rand_pose(
-            xlim=[-0.25, 0.25],
+        # ==============================================================================
+        # 1. Place Bell (Context-Aware)
+        # ==============================================================================
+        self.bell_id = np.random.choice([0, 1])
+
+        # Constraint: Avoid the center gap (abs(x) < 0.05)
+        # We explicitly pick a side (Left or Right) to guarantee this efficiently.
+        if np.random.rand() < 0.5:
+            bell_xlim = [-0.25, -0.05] # Left
+        else:
+            bell_xlim = [0.05, 0.25]   # Right
+
+        # Get Safe Position
+        # Uses 'get_random_safe_pose' to check against Microwave, Skillet, etc.
+        bell_pose = get_random_safe_pose(
+            self,
+            xlim=bell_xlim,
             ylim=[-0.2, 0.0],
-            qpos=[0.5, 0.5, 0.5, 0.5],
+            qpos=[0.5, 0.5, 0.5, 0.5], # Standard orientation
+            rotate_rand=False,         # Original code didn't rotate randomly, keeping it False
+            padding=0.08               # Bell width padding (approx 8cm)
         )
-        while abs(rand_pos.p[0]) < 0.05:
-            rand_pos = rand_pose(
-                xlim=[-0.25, 0.25],
-                ylim=[-0.2, 0.0],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-            )
 
-        self.bell_id = np.random.choice([0, 1], 1)[0]
+        # Create Actor
         self.bell = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=bell_pose,
             modelname="050_bell",
-            convex=True,
             model_id=self.bell_id,
-            is_static=True,
+            convex=True,
+            is_static=True, # Original logic kept it static
         )
 
-        self.add_prohibit_area(self.bell, padding=0.07)
+        # Register as Obstacle
+        self.add_prohibit_area(self.bell, padding=0.05) # 0.07
+
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开，取决于你的 robot 定义
+        self.together_open_gripper(save_freq=None)
+
+
         # Determine which arm to use based on bell's position (right if on positive x-axis, left otherwise)
         arm_tag = ArmTag("right" if self.bell.get_pose().p[0] > 0 else "left")
 
