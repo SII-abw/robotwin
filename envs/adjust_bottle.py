@@ -1,7 +1,17 @@
 from ._base_task import Base_Task
 from .utils import *
+import sys, os, math
 import sapien
 import math
+
+# --- 路径修复 (确保能导入 utils 和 code_gen) ---
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
+
 
 
 class adjust_bottle(Base_Task):
@@ -9,31 +19,65 @@ class adjust_bottle(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
+        # ==============================================================================
+        # 1. Setup Bottle Logic (Side & Orientation)
+        # ==============================================================================
         self.qpose_tag = np.random.randint(0, 2)
-        qposes = [[0.707, 0.0, 0.0, -0.707], [0.707, 0.0, 0.0, 0.707]]
-        xlims = [[-0.12, -0.08], [0.08, 0.12]]
+        
+        # Map tag to specific parameters
+        if self.qpose_tag == 0:
+            # Left Side
+            target_xlim = [-0.15, -0.05] 
+            base_qpos = [0.707, 0.0, 0.0, -0.707]
+        else:
+            # Right Side
+            target_xlim = [0.05, 0.15]
+            base_qpos = [0.707, 0.0, 0.0, 0.707]
 
         self.model_id = np.random.choice([13, 16])
 
-        self.bottle = rand_create_actor(
+        # ==============================================================================
+        # 2. Get Safe Position
+        # ==============================================================================
+        # We use get_random_safe_pose to ensure we don't spawn inside Task 1 (Microwave)
+        bottle_pose = get_random_safe_pose(
             self,
-            xlim=xlims[self.qpose_tag],
+            xlim=target_xlim,
             ylim=[-0.13, -0.08],
-            zlim=[0.752],
+            qpos=base_qpos,
             rotate_rand=True,
-            qpos=qposes[self.qpose_tag],
-            modelname="001_bottle",
-            convex=True,
-            rotate_lim=(0, 0, 0.4),
-            model_id=self.model_id,
+            rotate_lim=[0, 0, 0.4], # Replicating your rotate_lim=(0, 0, 0.4)
+            padding=0.05            # Bottle is thin, 5cm padding is sufficient
         )
-        self.delay(4)
+
+        # ==============================================================================
+        # 3. Create Actor
+        # ==============================================================================
+        self.bottle = create_actor(
+            self,
+            pose=bottle_pose,
+            modelname="001_bottle",
+            model_id=self.model_id,
+            convex=True,
+        )
+        
+        # Register obstacle so future tasks don't spawn inside the bottle
         self.add_prohibit_area(self.bottle, padding=0.15)
+
+        # ==============================================================================
+        # 4. Set Targets
+        # ==============================================================================
+        # These remain hardcoded as per your original script
         self.left_target_pose = [-0.25, -0.12, 0.95, 0, 1, 0, 0]
         self.right_target_pose = [0.25, -0.12, 0.95, 0, 1, 0, 0]
 
+
+
     def play_once(self):
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use based on qpose_tag (1 for right, else left)
         arm_tag = ArmTag("right" if self.qpose_tag == 1 else "left")
         # Select target pose based on qpose_tag (right_target_pose or left_target_pose)

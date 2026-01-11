@@ -1,7 +1,16 @@
+import sys, os, sapien, math
 from ._base_task import Base_Task
 from .utils import *
-import sapien
-import math
+
+
+# --- 路径修复 (确保能导入 utils 和 code_gen) ---
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import sample_safe_xy
+
 
 
 class open_microwave(Base_Task):
@@ -9,15 +18,48 @@ class open_microwave(Base_Task):
     def setup_demo(self, is_test=False, **kwags):
         super()._init_task_env_(**kwags)
 
+    # def load_actors(self):
+    #     self.model_name = "044_microwave"
+    #     self.model_id = np.random.randint(0, 2)
+    #     self.microwave = rand_create_sapien_urdf_obj(
+    #         scene=self,
+    #         modelname=self.model_name,
+    #         modelid=self.model_id,
+    #         xlim=[-0.12, -0.02],
+    #         ylim=[0.15, 0.2],
+    #         zlim=[0.8, 0.8],
+    #         qpos=[0.707, 0, 0, 0.707],
+    #         fix_root_link=True,
+    #     )
+    #     self.microwave.set_mass(0.01)
+    #     self.microwave.set_properties(0.0, 0.0)
+
+    #     self.add_prohibit_area(self.microwave)
+    #     self.prohibited_area.append([-0.25, -0.25, 0.25, 0.1])
+
     def load_actors(self):
+        # 1. Define Model
         self.model_name = "044_microwave"
         self.model_id = np.random.randint(0, 2)
+        
+        # 2. Context-Aware Optimization: Find a safe pose BEFORE creation
+        # We estimate the microwave size to be roughly 0.5m x 0.4m for collision checking
+        # qpos=[0.707, 0, 0, 0.707] indicates a 90-degree rotation, so width/depth might swap relative to world
+        safe_x, safe_y = sample_safe_xy(
+            prohibited_areas=self.prohibited_area,
+            xlim=[-0.12, -0.02], 
+            ylim=[0.15, 0.2], 
+            size_xy=[0.5, 0.4] 
+        )
+
+        # 3. Instantiate Object at the specific safe coordinates
+        # Note: We pass [safe_x, safe_x] to force the specific position
         self.microwave = rand_create_sapien_urdf_obj(
             scene=self,
             modelname=self.model_name,
             modelid=self.model_id,
-            xlim=[-0.12, -0.02],
-            ylim=[0.15, 0.2],
+            xlim=[safe_x, safe_x], 
+            ylim=[safe_y, safe_y],
             zlim=[0.8, 0.8],
             qpos=[0.707, 0, 0, 0.707],
             fix_root_link=True,
@@ -25,10 +67,16 @@ class open_microwave(Base_Task):
         self.microwave.set_mass(0.01)
         self.microwave.set_properties(0.0, 0.0)
 
-        self.add_prohibit_area(self.microwave)
-        self.prohibited_area.append([-0.25, -0.25, 0.25, 0.1])
+        # 4. Update the Context Map (Prohibited Areas)
+        # This ensures subsequent objects (like the mouse) won't spawn inside the microwave
+        self.add_prohibit_area(self.microwave, padding=0.02)
+        
+        # If you have extra manual exclusion zones (e.g. robot base), keep this:
+        # self.prohibited_area.append([-0.25, -0.25, 0.25, 0.1])
 
     def play_once(self):
+        self.together_open_gripper(save_freq=None)
+        
         arm_tag = ArmTag("left")
 
         # Grasp the microwave with pre-grasp displacement

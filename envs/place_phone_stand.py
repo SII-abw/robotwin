@@ -4,13 +4,14 @@ from .utils import *
 import sapien
 from copy import deepcopy
 
-# --- 1. 路径修复 (确保能导入 utils 和 code_gen) ---
+# --- 路径修复 (确保能导入 utils 和 code_gen) ---
 current_dir = os.path.dirname(os.path.abspath(__file__))
 root_dir = os.path.dirname(current_dir)
 if root_dir not in sys.path:
     sys.path.append(root_dir)
 
 from utils.scene_utils import get_random_safe_pose
+
 
 
 class place_phone_stand(Base_Task):
