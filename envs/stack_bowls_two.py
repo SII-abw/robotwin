@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class stack_bowls_two(Base_Task):
@@ -9,52 +16,71 @@ class stack_bowls_two(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+    
     def load_actors(self):
-        bowl_pose_lst = []
-        for i in range(2):
-            bowl_pose = rand_pose(
-                xlim=[-0.28, 0.28],
+        # ==============================================================================
+        # 1. Define & Protect Target Zone
+        # ==============================================================================
+        # Original logic prohibited distance to [0, -0.1] < 0.13.
+        # We also need to prohibit the specific target area: [-0.1, -0.15, 0.1, -0.05]
+        
+        target_center = [0, -0.1]
+        self.prohibited_area.append([
+            target_center[0] - 0.1, target_center[1] - 0.1,
+            target_center[0] + 0.1, target_center[1] + 0.1
+        ])
+        
+        # Explicit target zone as requested
+        self.prohibited_area.append([-0.1, -0.15, 0.1, -0.05])
+
+        # ==============================================================================
+        # 2. Place 2 Bowls (Iterative Safety)
+        # ==============================================================================
+        self.bowls = []
+        # IDs from original code: bowl1=6, bowl2=7
+        bowl_ids = [6, 7]
+        
+        for i, model_id in enumerate(bowl_ids):
+            # Constraint: Avoid center (abs(x) < 0.08).
+            # We explicitly place the first bowl on the Left and the second on the Right.
+            if i == 0:
+                bowl_xlim = [-0.28, -0.1] # Left Side
+            else:
+                bowl_xlim = [0.1, 0.28]   # Right Side
+
+            # Checks against Microwave, Skillet, Target Zone, and previous bowl
+            bowl_pose = get_random_safe_pose(
+                self,
+                xlim=bowl_xlim,
                 ylim=[-0.15, 0.15],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                ylim_prop=True,
+                qpos=[0.5, 0.5, 0.5, 0.5], # Original orientation
                 rotate_rand=False,
+                padding=0.08 # Bowl radius + buffer
             )
 
-            def check_bowl_pose(bowl_pose):
-                for j in range(len(bowl_pose_lst)):
-                    if (np.sum(pow(bowl_pose.p[:2] - bowl_pose_lst[j].p[:2], 2)) < 0.0169):
-                        return False
-                return True
-
-            while (abs(bowl_pose.p[0]) < 0.08 or np.sum(pow(bowl_pose.p[:2] - np.array([0, -0.1]), 2)) < 0.0169
-                   or not check_bowl_pose(bowl_pose)):
-                bowl_pose = rand_pose(
-                    xlim=[-0.28, 0.28],
-                    ylim=[-0.15, 0.15],
-                    qpos=[0.5, 0.5, 0.5, 0.5],
-                    ylim_prop=True,
-                    rotate_rand=False,
-                )
-            bowl_pose_lst.append(deepcopy(bowl_pose))
-
-        def create_bowl(bowl_pose, model_id):
-            return create_actor(
+            bowl = create_actor(
                 self,
                 pose=bowl_pose,
                 modelname="002_bowl",
                 model_id=model_id,
-                convex=True,
+                convex=True
             )
+            
+            self.bowls.append(bowl)
 
-        self.bowl1 = create_bowl(bowl_pose_lst[0], 6)
-        self.bowl2 = create_bowl(bowl_pose_lst[1], 7)
+            # CRITICAL: Register immediately so the next bowl avoids this one
+            self.add_prohibit_area(bowl, padding=0.03)
 
-        self.add_prohibit_area(self.bowl1, padding=0.07)
-        self.add_prohibit_area(self.bowl2, padding=0.07)
-        target_pose = [-0.1, -0.15, 0.1, -0.05]
-        self.prohibited_area.append(target_pose)
-        self.bowl1_target_pose = np.array([0, -0.1, 0.75])
-        self.quat_of_target_pose =  [0, 0.707, 0.707, 0]
+        # ==============================================================================
+        # 3. Finalize
+        # ==============================================================================
+        self.bowl1 = self.bowls[0]
+        self.bowl2 = self.bowls[1]
+
+        # Target pose for stacking
+        z_bias = getattr(self, 'table_z_bias', 0)
+        self.bowl1_target_pose = np.array([0, -0.1, 0.75 + z_bias])
+        self.quat_of_target_pose = [0, 0.707, 0.707, 0]
 
     def move_bowl(self, actor, target_pose):
         actor_pose = actor.get_pose().p
@@ -94,6 +120,9 @@ class stack_bowls_two(Base_Task):
         return arm_tag
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Initialize last arm used as None
         self.las_arm = None
         # Move bowl1 to position [0, -0.1, 0.75] and get the arm tag used

@@ -3,8 +3,15 @@ from ._base_task import Base_Task
 from .utils import *
 import sapien
 import math
-import glob
+import glob, sys, os
 import numpy as np
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_object_scale(Base_Task):
@@ -13,26 +20,12 @@ class place_object_scale(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
-        rand_pos = rand_pose(
-            xlim=[-0.25, 0.25],
-            ylim=[-0.2, 0.05],
-            qpos=[0.5, 0.5, 0.5, 0.5],
-            rotate_rand=True,
-            rotate_lim=[0, 3.14, 0],
-        )
-        while abs(rand_pos.p[0]) < 0.02:
-            rand_pos = rand_pose(
-                xlim=[-0.25, 0.25],
-                ylim=[-0.2, 0.05],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-            )
-
+        # ==============================================================================
+        # Helper: Get Available Model IDs
+        # ==============================================================================
         def get_available_model_ids(modelname):
             asset_path = os.path.join("assets/objects", modelname)
             json_files = glob.glob(os.path.join(asset_path, "model_data*.json"))
-
             available_ids = []
             for file in json_files:
                 base = os.path.basename(file)
@@ -41,63 +34,95 @@ class place_object_scale(Base_Task):
                     available_ids.append(idx)
                 except ValueError:
                     continue
-
             return available_ids
 
+        # ==============================================================================
+        # 1. Place Source Object (Mouse, Stapler, or Bell)
+        # ==============================================================================
         object_list = ["047_mouse", "048_stapler", "050_bell"]
-
         self.selected_modelname = np.random.choice(object_list)
-
+        
+        # Robust ID loading
         available_model_ids = get_available_model_ids(self.selected_modelname)
         if not available_model_ids:
-            raise ValueError(f"No available model_data.json files found for {self.selected_modelname}")
-
+            # Fallback to prevent crash if assets are missing
+            print(f"Warning: No assets for {self.selected_modelname}, using ID 0")
+            available_model_ids = [0]
         self.selected_model_id = np.random.choice(available_model_ids)
 
+        # Constraint: Avoid center (abs(x) < 0.02)
+        # We explicitly pick a side (Left or Right)
+        if np.random.rand() < 0.5:
+            obj_xlim = [-0.25, -0.05] # Left
+        else:
+            obj_xlim = [0.05, 0.25]   # Right
+
+        # Get Safe Pose
+        # Checks against Microwave, Skillet, etc.
+        obj_pose = get_random_safe_pose(
+            self,
+            xlim=obj_xlim,
+            ylim=[-0.2, 0.05],
+            qpos=[0.5, 0.5, 0.5, 0.5], 
+            rotate_rand=True,
+            rotate_lim=[0, 3.14, 0],
+            padding=0.06
+        )
+
         self.object = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=obj_pose,
             modelname=self.selected_modelname,
             convex=True,
             model_id=self.selected_model_id,
         )
         self.object.set_mass(0.05)
+        
+        # Register Object immediately
+        # We use standard padding here
+        self.add_prohibit_area(self.object, padding=0.05)
 
-        if rand_pos.p[0] > 0:
-            xlim = [0.02, 0.25]
-        else:
-            xlim = [-0.25, -0.02]
-        target_rand_pose = rand_pose(
-            xlim=xlim,
+        # ==============================================================================
+        # 2. Place Electronic Scale (Same Side, Safe Distance)
+        # ==============================================================================
+        self.scale_id = np.random.choice([0, 1, 5, 6])
+        
+        # We stay on the same side as the object (as per original logic)
+        scale_xlim = obj_xlim 
+
+        # Distance Logic:
+        # Original req: distance > 0.15
+        # Current Object Padding: 0.05 (already registered)
+        # If we request Scale Padding: 0.12
+        # Then get_random_safe_pose ensures the exclusion zones do not overlap.
+        # Center-to-Center Distance ~= 0.05 + 0.12 = 0.17m (Safe!)
+        
+        scale_pose = get_random_safe_pose(
+            self,
+            xlim=scale_xlim,
             ylim=[-0.2, 0.05],
             qpos=[0.5, 0.5, 0.5, 0.5],
             rotate_rand=True,
             rotate_lim=[0, 3.14, 0],
+            padding=0.12 # Larger padding forces it away from the object
         )
-        while (np.sqrt((target_rand_pose.p[0] - rand_pos.p[0])**2 + (target_rand_pose.p[1] - rand_pos.p[1])**2) < 0.15):
-            target_rand_pose = rand_pose(
-                xlim=xlim,
-                ylim=[-0.2, 0.05],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-            )
-
-        self.scale_id = np.random.choice([0, 1, 5, 6], 1)[0]
 
         self.scale = create_actor(
-            scene=self,
-            pose=target_rand_pose,
+            self,
+            pose=scale_pose,
             modelname="072_electronicscale",
             model_id=self.scale_id,
             convex=True,
         )
         self.scale.set_mass(0.05)
 
-        self.add_prohibit_area(self.object, padding=0.05)
         self.add_prohibit_area(self.scale, padding=0.05)
 
+        
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use based on object's x position (right if positive, left if negative)
         self.arm_tag = ArmTag("right" if self.object.get_pose().p[0] > 0 else "left")
 

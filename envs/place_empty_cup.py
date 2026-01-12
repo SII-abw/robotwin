@@ -1,6 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
-import sapien
+import sapien, sys, os
+import numpy as np
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_empty_cup(Base_Task):
@@ -8,50 +16,81 @@ class place_empty_cup(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
+        # ==============================================================================
+        # 1. Determine Layout (Left vs Right)
+        # ==============================================================================
+        # tag 0: Cup Right, Coaster Center-Right
+        # tag 1: Cup Left,  Coaster Center-Left
         tag = np.random.randint(0, 2)
-        cup_xlim = [[0.15, 0.3], [-0.3, -0.15]]
-        coaster_lim = [[-0.05, 0.1], [-0.1, 0.05]]
-        self.cup = rand_create_actor(
+        
+        if tag == 0:
+            cup_xlim = [0.15, 0.3]
+            coaster_xlim = [-0.05, 0.1]
+        else:
+            cup_xlim = [-0.3, -0.15]
+            coaster_xlim = [-0.1, 0.05]
+
+        # ==============================================================================
+        # 2. Place Cup
+        # ==============================================================================
+        # Check against Microwave, Skillet, etc.
+        cup_pose = get_random_safe_pose(
             self,
-            xlim=cup_xlim[tag],
+            xlim=cup_xlim,
             ylim=[-0.2, 0.05],
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original orientation
+            rotate_rand=False,
+            padding=0.06               # Cup radius
+        )
+
+        self.cup = create_actor(
+            self,
+            pose=cup_pose,
             modelname="021_cup",
-            rotate_rand=False,
-            qpos=[0.5, 0.5, 0.5, 0.5],
-            convex=True,
             model_id=0,
-        )
-        cup_pose = self.cup.get_pose().p
-
-        coaster_pose = rand_pose(
-            xlim=coaster_lim[tag],
-            ylim=[-0.2, 0.05],
-            rotate_rand=False,
-            qpos=[0.5, 0.5, 0.5, 0.5],
-        )
-
-        while np.sum(pow(cup_pose[:2] - coaster_pose.p[:2], 2)) < 0.01:
-            coaster_pose = rand_pose(
-                xlim=coaster_lim[tag],
-                ylim=[-0.2, 0.05],
-                rotate_rand=False,
-                qpos=[0.5, 0.5, 0.5, 0.5],
-            )
-        self.coaster = create_actor(
-            self.scene,
-            pose=coaster_pose,
-            modelname="019_coaster",
             convex=True,
-            model_id=0,
         )
 
         self.add_prohibit_area(self.cup, padding=0.05)
+
+        # ==============================================================================
+        # 3. Place Coaster
+        # ==============================================================================
+        # The x-limits are chosen to be generally close but distinct from the cup.
+        # get_random_safe_pose ensures no overlap if the random selection places them too close.
+        
+        coaster_pose = get_random_safe_pose(
+            self,
+            xlim=coaster_xlim,
+            ylim=[-0.2, 0.05],
+            qpos=[0.5, 0.5, 0.5, 0.5],
+            rotate_rand=False,
+            padding=0.06
+        )
+
+        self.coaster = create_actor(
+            self, # Use 'self' not 'self.scene' for consistency with wrapper
+            pose=coaster_pose,
+            modelname="019_coaster",
+            model_id=0,
+            convex=True,
+        )
+
         self.add_prohibit_area(self.coaster, padding=0.05)
-        self.delay(2)
-        cup_pose = self.cup.get_pose().p
+
+        # ==============================================================================
+        # 4. Finalize
+        # ==============================================================================
+        # Removed self.delay(2) as physics settling is better handled by the executor/wrapper loop
+        # and delaying during scene construction can slow down initialization unnecessarily.
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Get the current pose of the cup
         cup_pose = self.cup.get_pose().p
         # Determine which arm to use based on cup's x position (right if positive, left if negative)

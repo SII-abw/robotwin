@@ -1,8 +1,16 @@
 from ._base_task import Base_Task
 from .utils import *
-import math
+import math, sys, os
 import sapien
 from ._GLOBAL_CONFIGS import *
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
+
 
 
 class place_dual_shoes(Base_Task):
@@ -11,83 +19,93 @@ class place_dual_shoes(Base_Task):
         super()._init_task_env_(table_height_bias=-0.1, **kwags)
 
     def load_actors(self):
+        # ==============================================================================
+        # 1. Place Shoe Box (Static Center Target)
+        # ==============================================================================
+        # This is the target container. It is static and placed in the front-center.
+        box_pose = sapien.Pose([0, -0.13, 0.74], [0.5, 0.5, -0.5, -0.5])
+        
         self.shoe_box = create_actor(
             self,
-            pose=sapien.Pose([0, -0.13, 0.74], [0.5, 0.5, -0.5, -0.5]),
+            pose=box_pose,
             modelname="007_shoe-box",
             convex=True,
             is_static=True,
         )
 
-        shoe_id = np.random.choice([i for i in range(10)])
-        self.shoe_id = shoe_id
+        self.add_prohibit_area(self.shoe_box, padding=0.05)
 
-        # left shoe
-        shoes_pose = rand_pose(
+        # ==============================================================================
+        # 2. Place Left Shoe
+        # ==============================================================================
+        self.shoe_id = np.random.choice([i for i in range(10)])
+
+        # Original constraint: xlim=[-0.3, -0.2]
+        # This is far left, well away from the center box (box is ~width 0.2 at x=0).
+        # Safe from collision with the box naturally, but we check anyway.
+        
+        
+
+        left_shoe_pose = get_random_safe_pose(
+            self,
             xlim=[-0.3, -0.2],
             ylim=[-0.1, 0.05],
             zlim=[0.741],
-            ylim_prop=True,
+            qpos=[0.707, 0.707, 0, 0], # Original orientation
             rotate_rand=True,
-            rotate_lim=[0, 3.14, 0],
-            qpos=[0.707, 0.707, 0, 0],
+            rotate_lim=[0, 3.14, 0],   # Full rotation allowed
+            padding=0.08               # Shoe length/width padding
         )
-
-        while np.sum(pow(shoes_pose.get_p()[:2] - np.zeros(2), 2)) < 0.0225:
-            shoes_pose = rand_pose(
-                xlim=[-0.3, -0.2],
-                ylim=[-0.1, 0.05],
-                zlim=[0.741],
-                ylim_prop=True,
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-                qpos=[0.707, 0.707, 0, 0],
-            )
 
         self.left_shoe = create_actor(
             self,
-            pose=shoes_pose,
+            pose=left_shoe_pose,
             modelname="041_shoe",
             convex=True,
-            model_id=shoe_id,
-        )
-
-        # right shoe
-        shoes_pose = rand_pose(
-            xlim=[0.2, 0.3],
-            ylim=[-0.1, 0.05],
-            zlim=[0.741],
-            ylim_prop=True,
-            rotate_rand=True,
-            rotate_lim=[0, 3.14, 0],
-            qpos=[0.707, 0.707, 0, 0],
-        )
-
-        while np.sum(pow(shoes_pose.get_p()[:2] - np.zeros(2), 2)) < 0.0225:
-            shoes_pose = rand_pose(
-                xlim=[0.2, 0.3],
-                ylim=[-0.1, 0.05],
-                zlim=[0.741],
-                ylim_prop=True,
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-                qpos=[0.707, 0.707, 0, 0],
-            )
-
-        self.right_shoe = create_actor(
-            self,
-            pose=shoes_pose,
-            modelname="041_shoe",
-            convex=True,
-            model_id=shoe_id,
+            model_id=self.shoe_id,
         )
 
         self.add_prohibit_area(self.left_shoe, padding=0.02)
+
+        # ==============================================================================
+        # 3. Place Right Shoe
+        # ==============================================================================
+        # Original constraint: xlim=[0.2, 0.3]
+        # This is far right.
+        right_shoe_pose = get_random_safe_pose(
+            self,
+            xlim=[0.2, 0.3],
+            ylim=[-0.1, 0.05],
+            zlim=[0.741],
+            qpos=[0.707, 0.707, 0, 0],
+            rotate_rand=True,
+            rotate_lim=[0, 3.14, 0],
+            padding=0.08
+        )
+
+        self.right_shoe = create_actor(
+            self,
+            pose=right_shoe_pose,
+            modelname="041_shoe",
+            convex=True,
+            model_id=self.shoe_id,
+        )
+
         self.add_prohibit_area(self.right_shoe, padding=0.02)
+        
+        # ==============================================================================
+        # 4. Define Prohibited Areas & Waypoints
+        # ==============================================================================
+        # Reserve the area around the shoe box specifically
         self.prohibited_area.append([-0.15, -0.25, 0.15, 0.01])
+        
         self.right_shoe_middle_pose = [0.35, -0.05, 0.79, 0, 1, 0, 0]
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         left_arm_tag = ArmTag("left")
         right_arm_tag = ArmTag("right")
         # Grasp both left and right shoes simultaneously

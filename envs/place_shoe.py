@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
-import math
+import math, sys, os
 import sapien
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_shoe(Base_Task):
@@ -10,14 +17,23 @@ class place_shoe(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
+        # ==============================================================================
+        # 1. Place Target Block (Static Center Target)
+        # ==============================================================================
+        # Static box placed in front-center
+        box_pose = sapien.Pose([0, -0.08, 0.74], [1, 0, 0, 0])
+        
         self.target_block = create_box(
-            scene=self,
-            pose=sapien.Pose([0, -0.08, 0.74], [1, 0, 0, 0]),
+            self,
+            pose=box_pose,
             half_size=(0.13, 0.05, 0.0005),
             color=(0, 0, 1),
             is_static=True,
             name="box",
         )
+        
+        # Define functional matrix as requested
+        self.target_block.config = self.target_block.config if hasattr(self.target_block, 'config') else {}
         self.target_block.config["functional_matrix"] = [[
             [0.0, -1.0, 0.0, 0.0],
             [-1.0, 0.0, 0.0, 0.0],
@@ -30,36 +46,49 @@ class place_shoe(Base_Task):
             [0.0, 0.0, 0.0, 1.0],
         ]]
 
-        shoes_pose = rand_pose(
-            xlim=[-0.25, 0.25],
+        self.add_prohibit_area(self.target_block, padding=0.05)
+        # Also explicitly reserve the area requested in original code
+        self.prohibited_area.append([-0.2, -0.15, 0.2, -0.01])
+
+        # ==============================================================================
+        # 2. Place Shoe (Context-Aware)
+        # ==============================================================================
+        self.shoe_id = np.random.choice([i for i in range(10)])
+
+        # Constraint: Avoid center (dist > 0.15 approx).
+        # We explicitly pick a side (Left or Right) to guarantee separation.
+        if np.random.rand() < 0.5:
+            shoe_xlim = [-0.25, -0.2] # Left
+        else:
+            shoe_xlim = [0.2, 0.25]   # Right
+
+        # Checks against Microwave, Skillet, and Target Box
+        shoe_pose = get_random_safe_pose(
+            self,
+            xlim=shoe_xlim,
             ylim=[-0.1, 0.05],
-            ylim_prop=True,
+            zlim=[0.741], # Explicit Z as per original
+            qpos=[0.707, 0.707, 0, 0],
             rotate_rand=True,
             rotate_lim=[0, 3.14, 0],
-            qpos=[0.707, 0.707, 0, 0],
+            padding=0.08
         )
-        while np.sum(pow(shoes_pose.get_p()[:2] - np.zeros(2), 2)) < 0.0225:
-            shoes_pose = rand_pose(
-                xlim=[-0.25, 0.25],
-                ylim=[-0.1, 0.05],
-                ylim_prop=True,
-                rotate_rand=True,
-                rotate_lim=[0, 3.14, 0],
-                qpos=[0.707, 0.707, 0, 0],
-            )
-        self.shoe_id = np.random.choice([i for i in range(10)])
+
         self.shoe = create_actor(
-            scene=self,
-            pose=shoes_pose,
+            self,
+            pose=shoe_pose,
             modelname="041_shoe",
             convex=True,
             model_id=self.shoe_id,
         )
 
-        self.prohibited_area.append([-0.2, -0.15, 0.2, -0.01])
-        self.add_prohibit_area(self.shoe, padding=0.1)
+        self.add_prohibit_area(self.shoe, padding=0.05)
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+        
         shoe_pose = self.shoe.get_pose().p
         arm_tag = ArmTag("left" if shoe_pose[0] < 0 else "right")
 

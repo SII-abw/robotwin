@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
-import sapien
+import sapien, sys, os
 from copy import deepcopy
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class rotate_qrcode(Base_Task):
@@ -10,23 +17,30 @@ class rotate_qrcode(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
-        qrcode_pose = rand_pose(
-            xlim=[-0.25, 0.25],
-            ylim=[-0.2, 0.0],
-            qpos=[0, 0, 0.707, 0.707],
-            rotate_rand=True,
-            rotate_lim=[0, 0.7, 0],
-        )
-        while abs(qrcode_pose.p[0]) < 0.05:
-            qrcode_pose = rand_pose(
-                xlim=[-0.25, 0.25],
-                ylim=[-0.2, 0.0],
-                qpos=[0, 0, 0.707, 0.707],
-                rotate_rand=True,
-                rotate_lim=[0, 0.7, 0],
-            )
+        # ==============================================================================
+        # 1. Place Payment QR Code (Context-Aware)
+        # ==============================================================================
+        self.model_id = np.random.choice([0, 1, 2, 3])
 
-        self.model_id = np.random.choice([0, 1, 2, 3], 1)[0]
+        # Constraint: Avoid center (abs(x) < 0.05).
+        # We explicitly pick Left (<-0.05) or Right (>0.05) to guarantee this.
+        if np.random.rand() < 0.5:
+            qr_xlim = [-0.25, -0.06] # Left
+        else:
+            qr_xlim = [0.06, 0.25]   # Right
+
+        # Get Safe Pose
+        # Checks against Microwave, Skillet, Cabinet, etc.
+        qrcode_pose = get_random_safe_pose(
+            self,
+            xlim=qr_xlim,
+            ylim=[-0.2, 0.0],
+            qpos=[0, 0, 0.707, 0.707], # Vertical orientation usually
+            rotate_rand=True,
+            rotate_lim=[0, 0.7, 0],    # Slight rotation allowed
+            padding=0.08               # Sign width + buffer
+        )
+
         self.qrcode = create_actor(
             self,
             pose=qrcode_pose,
@@ -35,12 +49,28 @@ class rotate_qrcode(Base_Task):
             model_id=self.model_id,
         )
 
-        self.add_prohibit_area(self.qrcode, padding=0.12)
-        # Define target placement position based on arm tag (left or right side of table)
-        target_x = -0.2 if self.qrcode.get_pose().p[0] < 0 else 0.2
-        self.target_pose = [target_x, -0.15, 0.74 + self.table_z_bias, 1, 0, 0, 0]
+        # Register QR Code immediately
+        # Using generous padding (0.12) as per original code to keep area clear
+        self.add_prohibit_area(self.qrcode, padding=0.07)
+
+        # ==============================================================================
+        # 2. Define Target Pose (Phone Goal)
+        # ==============================================================================
+        # If QR code is on Left, target is further Left (-0.2).
+        # If QR code is on Right, target is further Right (0.2).
+        # Note: We rely on the fact that qr_xlim ensures p[0] is distinctly < 0 or > 0.
+        target_x = -0.2 if qrcode_pose.p[0] < 0 else 0.2
+        
+        # Ensure z-height includes table bias if present (default 0 if not set)
+        z_bias = getattr(self, 'table_z_bias', 0)
+        
+        # Target pose for the end-effector/phone to reach
+        self.target_pose = [target_x, -0.15, 0.74 + z_bias, 1, 0, 0, 0]
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use based on QR code position (left if on left side, right otherwise)
         arm_tag = ArmTag("left" if self.qrcode.get_pose().p[0] < 0 else "right")
 

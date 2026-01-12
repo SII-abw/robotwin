@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class stack_bowls_three(Base_Task):
@@ -10,49 +17,78 @@ class stack_bowls_three(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
-        bowl_pose_lst = []
+        # ==============================================================================
+        # 1. Define & Protect Target Zone
+        # ==============================================================================
+        # Original logic prohibited distance to [0, -0.1] < 0.13 (sqrt(0.0169)).
+        # We also need to prohibit the specific target area requested: [-0.1, -0.15, 0.1, -0.05]
+        
+        target_center = [0, -0.1]
+        self.prohibited_area.append([
+            target_center[0] - 0.1, target_center[1] - 0.1,
+            target_center[0] + 0.1, target_center[1] + 0.1
+        ])
+        
+        # Explicit target zone as requested
+        self.prohibited_area.append([-0.1, -0.15, 0.1, -0.05])
+
+        # ==============================================================================
+        # 2. Place 3 Bowls (Iterative Safety)
+        # ==============================================================================
+        self.bowls = []
+        # We need to sort them later, so we store the actors first
+        
         for i in range(3):
-            bowl_pose = rand_pose(
-                xlim=[-0.3, 0.3],
+            # Constraint: Avoid center (abs(x) < 0.09).
+            # We randomly pick Left or Right side for each bowl.
+            if np.random.rand() < 0.5:
+                # Left side
+                bowl_xlim = [-0.3, -0.1]
+            else:
+                # Right side
+                bowl_xlim = [0.1, 0.3]
+
+            # Checks against Microwave, Skillet, Target Zone, and previous bowls
+            bowl_pose = get_random_safe_pose(
+                self,
+                xlim=bowl_xlim,
                 ylim=[-0.15, 0.15],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                ylim_prop=True,
+                qpos=[0.5, 0.5, 0.5, 0.5], # Original orientation
                 rotate_rand=False,
+                padding=0.08 # Bowl radius + buffer
             )
 
-            def check_bowl_pose(bowl_pose):
-                for j in range(len(bowl_pose_lst)):
-                    if (np.sum(pow(bowl_pose.p[:2] - bowl_pose_lst[j].p[:2], 2)) < 0.0169):
-                        return False
-                return True
+            bowl = create_actor(
+                self,
+                pose=bowl_pose,
+                modelname="002_bowl",
+                model_id=3,
+                convex=True
+            )
+            
+            self.bowls.append(bowl)
 
-            while (abs(bowl_pose.p[0]) < 0.09 or np.sum(pow(bowl_pose.p[:2] - np.array([0, -0.1]), 2)) < 0.0169
-                   or not check_bowl_pose(bowl_pose)):
-                bowl_pose = rand_pose(
-                    xlim=[-0.3, 0.3],
-                    ylim=[-0.15, 0.15],
-                    qpos=[0.5, 0.5, 0.5, 0.5],
-                    ylim_prop=True,
-                    rotate_rand=False,
-                )
-            bowl_pose_lst.append(deepcopy(bowl_pose))
+            # CRITICAL: Register immediately so the next bowl avoids this one
+            self.add_prohibit_area(bowl, padding=0.03)
 
-        bowl_pose_lst = sorted(bowl_pose_lst, key=lambda x: x.p[1])
+        # ==============================================================================
+        # 3. Sort & Assign
+        # ==============================================================================
+        # Sort by Y-coordinate as per original logic (back to front)
+        self.bowls.sort(key=lambda x: x.get_pose().p[1])
 
-        def create_bowl(bowl_pose):
-            return create_actor(self, pose=bowl_pose, modelname="002_bowl", model_id=3, convex=True)
+        self.bowl1 = self.bowls[0]
+        self.bowl2 = self.bowls[1]
+        self.bowl3 = self.bowls[2]
 
-        self.bowl1 = create_bowl(bowl_pose_lst[0])
-        self.bowl2 = create_bowl(bowl_pose_lst[1])
-        self.bowl3 = create_bowl(bowl_pose_lst[2])
+        # ==============================================================================
+        # 4. Finalize
+        # ==============================================================================
+        # Target pose for stacking/sorting
+        z_bias = getattr(self, 'table_z_bias', 0)
+        self.bowl1_target_pose = np.array([0, -0.1, 0.76 + z_bias])
+        self.quat_of_target_pose = [0, 0.707, 0.707, 0]
 
-        self.add_prohibit_area(self.bowl1, padding=0.07)
-        self.add_prohibit_area(self.bowl2, padding=0.07)
-        self.add_prohibit_area(self.bowl3, padding=0.07)
-        target_pose = [-0.1, -0.15, 0.1, -0.05]
-        self.prohibited_area.append(target_pose)
-        self.bowl1_target_pose = np.array([0, -0.1, 0.76])
-        self.quat_of_target_pose =  [0, 0.707, 0.707, 0]
 
     def move_bowl(self, actor, target_pose):
         actor_pose = actor.get_pose().p
@@ -92,6 +128,9 @@ class stack_bowls_three(Base_Task):
         return arm_tag
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Initialize last arm used to None
         self.las_arm = None
 

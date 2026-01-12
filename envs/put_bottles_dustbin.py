@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
-import sapien
+import sapien, sys, os
 from copy import deepcopy
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class put_bottles_dustbin(Base_Task):
@@ -9,68 +16,84 @@ class put_bottles_dustbin(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(table_xy_bias=[0.3, 0], **kwags)
 
+
     def load_actors(self):
-        pose_lst = []
-
-        def create_bottle(model_id):
-            bottle_pose = rand_pose(
-                xlim=[-0.25, 0.3],
-                ylim=[0.03, 0.23],
-                rotate_rand=False,
-                rotate_lim=[0, 1, 0],
-                qpos=[0.707, 0.707, 0, 0],
-            )
-            tag = True
-            gen_lim = 100
-            i = 1
-            while tag and i < gen_lim:
-                tag = False
-                if np.abs(bottle_pose.p[0]) < 0.05:
-                    tag = True
-                for pose in pose_lst:
-                    if (np.sum(np.power(np.array(pose[:2]) - np.array(bottle_pose.p[:2]), 2)) < 0.0169):
-                        tag = True
-                        break
-                if tag:
-                    i += 1
-                    bottle_pose = rand_pose(
-                        xlim=[-0.25, 0.3],
-                        ylim=[0.03, 0.23],
-                        rotate_rand=False,
-                        rotate_lim=[0, 1, 0],
-                        qpos=[0.707, 0.707, 0, 0],
-                    )
-            pose_lst.append(bottle_pose.p[:2])
-            bottle = create_actor(
-                self,
-                bottle_pose,
-                modelname="114_bottle",
-                convex=True,
-                model_id=model_id,
-            )
-
-            return bottle
-
-        self.bottles = []
-        self.bottles_data = []
-        self.bottle_id = [1, 2, 3]
-        self.bottle_num = 3
-        for i in range(self.bottle_num):
-            bottle = create_bottle(self.bottle_id[i])
-            self.bottles.append(bottle)
-            self.add_prohibit_area(bottle, padding=0.1)
-
+        # ==============================================================================
+        # 1. Place Dustbin (Static Target)
+        # ==============================================================================
+        # Static bin placed far left.
+        # We place this first so bottles don't accidentally spawn inside it (though unlikely given xlims).
+        bin_pose = sapien.Pose([-0.45, 0, 0], [0.5, 0.5, 0.5, 0.5])
+        
         self.dustbin = create_actor(
-            self.scene,
-            pose=sapien.Pose([-0.45, 0, 0], [0.5, 0.5, 0.5, 0.5]),
+            self, # Use self for wrapper consistency
+            pose=bin_pose,
             modelname="011_dustbin",
             convex=True,
             is_static=True,
         )
-        self.delay(2)
+
+        self.add_prohibit_area(self.dustbin, padding=0.05)
+
+        # ==============================================================================
+        # 2. Place Bottles (Iterative Safety)
+        # ==============================================================================
+        self.bottles = []
+        self.bottle_id = [1, 2, 3]
+        self.bottle_num = 3
+
+        # We will loop through and place each bottle.
+        # get_random_safe_pose will check against Microwave, Skillet, Dustbin,
+        # AND any bottles placed in previous iterations of this loop.
+        
+        for i in range(self.bottle_num):
+            
+            # Constraint: [-0.25, 0.3], avoid center if possible or rely on padding.
+            # Original code checked abs(x) < 0.05.
+            # We can replicate this by randomly picking a side each time, or relying on the safety checker
+            # to reject center poses if we add a "virtual" prohibited area at the center.
+            # Simpler approach: Randomly choose Left or Right of center for each bottle.
+            
+            if np.random.rand() < 0.5:
+                # Left-ish (but right of dustbin)
+                bottle_xlim = [-0.25, -0.06]
+            else:
+                bottle_xlim = [0.06, 0.3]
+
+            bottle_pose = get_random_safe_pose(
+                self,
+                xlim=bottle_xlim,
+                ylim=[0.03, 0.23],
+                qpos=[0.707, 0.707, 0, 0], # Horizontal orientation
+                rotate_rand=False,
+                padding=0.08 # Bottle radius + buffer
+            )
+
+            bottle = create_actor(
+                self,
+                pose=bottle_pose,
+                modelname="114_bottle",
+                convex=True,
+                model_id=self.bottle_id[i],
+            )
+            
+            self.bottles.append(bottle)
+            
+            # CRITICAL: Register this bottle immediately so the NEXT bottle
+            # in the loop doesn't spawn on top of it.
+            self.add_prohibit_area(bottle, padding=0.05)
+
+        # ==============================================================================
+        # 3. Finalize
+        # ==============================================================================
+        # Removed self.delay(2) to speed up init; physics settling handled by executor.
         self.right_middle_pose = [0, 0.0, 0.88, 0, 1, 0, 0]
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Sort bottles based on their x and y coordinates
         bottle_lst = sorted(self.bottles, key=lambda x: [x.get_pose().p[0] > 0, x.get_pose().p[1]])
 

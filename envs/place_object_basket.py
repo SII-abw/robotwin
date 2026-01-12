@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class place_object_basket(Base_Task):
@@ -10,65 +17,91 @@ class place_object_basket(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
-        self.arm_tag = ArmTag({0: "left", 1: "right"}[0])
+        # ==============================================================================
+        # 1. Setup Logic (Arm & Objects)
+        # ==============================================================================
+        # Restore randomization: Randomly pick Left or Right arm
+        tag_index = np.random.randint(0, 2)
+        self.arm_tag = ArmTag({0: "left", 1: "right"}[tag_index])
+
         self.basket_name = "110_basket"
         self.basket_id = np.random.randint(0, 2)
+
         toycar_dict = {
             "081_playingcards": [0, 1, 2],
             "057_toycar": [0, 1, 2, 3, 4, 5],
         }
         self.object_name = ["081_playingcards", "057_toycar"][np.random.randint(0, 2)]
         self.object_id = toycar_dict[self.object_name][np.random.randint(0, len(toycar_dict[self.object_name]))]
-        if self.arm_tag == "left":  # toycar on left
-            self.basket = rand_create_actor(
-                scene=self,
-                modelname=self.basket_name,
-                model_id=self.basket_id,
-                xlim=[0.02, 0.02],
-                ylim=[-0.08, -0.05],
-                # Quaternion Position
-                qpos=[0.5, 0.5, 0.5, 0.5], # 设置物体的初始旋转姿态。对象通常会有一定的随机旋转
-                convex=True,
-            )
-            self.object = rand_create_actor(
-                scene=self,
-                modelname=self.object_name,
-                model_id=self.object_id,
-                xlim=[-0.25, -0.2],
-                ylim=[-0.1, 0.1],
-                rotate_rand=True,
-                rotate_lim=[0, np.pi / 6, 0],
-                qpos=[0.707225, 0.706849, -0.0100455, -0.00982061],
-                convex=True,
-            )
-        else:  # toycar on right
-            self.basket = rand_create_actor(
-                scene=self,
-                modelname=self.basket_name,
-                model_id=self.basket_id,
-                xlim=[-0.02, -0.02],
-                ylim=[-0.08, -0.05],
-                qpos=[0.5, 0.5, 0.5, 0.5],
-                convex=True,
-            )
-            self.object = rand_create_actor(
-                scene=self,
-                modelname=self.object_name,
-                model_id=self.object_id,
-                xlim=[0.2, 0.25],
-                ylim=[-0.1, 0.1],
-                rotate_rand=True,
-                rotate_lim=[0, np.pi / 6, 0],
-                qpos=[0.707225, 0.706849, -0.0100455, -0.00982061],
-                convex=True,
-            )
+
+        # ==============================================================================
+        # 2. Define Zones based on Arm Tag
+        # ==============================================================================
+        if self.arm_tag == "left":
+            # Arm is Left -> Object on Left, Basket slightly on Right
+            basket_xlim = [0.01, 0.04]   # Relaxed slightly from [0.02, 0.02]
+            object_xlim = [-0.25, -0.15] # Left side
+        else:
+            # Arm is Right -> Object on Right, Basket slightly on Left
+            basket_xlim = [-0.04, -0.01] # Relaxed slightly from [-0.02, -0.02]
+            object_xlim = [0.15, 0.25]   # Right side
+
+        # ==============================================================================
+        # 3. Place Basket (Context-Aware)
+        # ==============================================================================
+        # Check against Microwave, Skillet, etc.
+        basket_pose = get_random_safe_pose(
+            self,
+            xlim=basket_xlim,
+            ylim=[-0.08, -0.05],
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original basket orientation
+            rotate_rand=False,         # Fixed rotation for consistency
+            padding=0.08               # Basket radius/width
+        )
+
+        self.basket = create_actor(
+            self,
+            pose=basket_pose,
+            modelname=self.basket_name,
+            model_id=self.basket_id,
+            convex=True,
+        )
         self.basket.set_mass(0.5)
-        self.object.set_mass(0.01)
-        self.start_height = self.basket.get_pose().p[2]
-        self.add_prohibit_area(self.object, padding=0.1)
+        
         self.add_prohibit_area(self.basket, padding=0.05)
 
+        # ==============================================================================
+        # 4. Place Object (Context-Aware)
+        # ==============================================================================
+        # 
+        object_pose = get_random_safe_pose(
+            self,
+            xlim=object_xlim,
+            ylim=[-0.1, 0.1],
+            qpos=[0.707225, 0.706849, -0.0100455, -0.00982061], # Specific orientation
+            rotate_rand=True,
+            rotate_lim=[0, np.pi / 6, 0],
+            padding=0.05
+        )
+
+        self.object = create_actor(
+            self,
+            pose=object_pose,
+            modelname=self.object_name,
+            model_id=self.object_id,
+            convex=True,
+        )
+        self.object.set_mass(0.01)
+
+        self.add_prohibit_area(self.object, padding=0.05)
+        
+        self.start_height = self.basket.get_pose().p[2]
+
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Grasp the toy car
         self.move(self.grasp_actor(self.object, arm_tag=self.arm_tag))
 

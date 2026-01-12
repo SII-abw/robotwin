@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class stack_blocks_two(Base_Task):
@@ -10,56 +17,77 @@ class stack_blocks_two(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
-        block_half_size = 0.025
-        block_pose_lst = []
-        for i in range(2):
-            block_pose = rand_pose(
-                xlim=[-0.28, 0.28],
+        # ==============================================================================
+        # 1. Define & Protect Target Zone
+        # ==============================================================================
+        # We must prohibit the center target area first so blocks don't spawn there.
+        # Original logic prohibited: abs(x) < 0.05 AND distance to [0, -0.1] < 0.0225.
+        
+        # Explicitly reserve the target area
+        target_center = [0, -0.13]
+        self.prohibited_area.append([
+            target_center[0] - 0.06, target_center[1] - 0.06,
+            target_center[0] + 0.06, target_center[1] + 0.06
+        ])
+        # Add the specific bounds requested in original code
+        self.prohibited_area.append([-0.04, -0.13, 0.04, -0.05])
+
+        # ==============================================================================
+        # 2. Place 2 Blocks (Iterative Safety)
+        # ==============================================================================
+        self.block_half_size = 0.025
+        block_colors = [(1, 0, 0), (0, 1, 0)] # Red (block1), Green (block2)
+        self.blocks = []
+
+        for i, color in enumerate(block_colors):
+            # Constraint: Avoid center.
+            # We deterministically place Block 1 on Left and Block 2 on Right
+            # (or vice versa) to guarantee they don't overlap or hit the center.
+            if i == 0:
+                block_xlim = [-0.28, -0.08] # Left Side
+            else:
+                block_xlim = [0.08, 0.28]   # Right Side
+
+            # Checks against Microwave, Skillet, Target Zone, and previous block
+            block_pose = get_random_safe_pose(
+                self,
+                xlim=block_xlim,
                 ylim=[-0.08, 0.05],
-                zlim=[0.741 + block_half_size],
+                zlim=[0.741 + self.block_half_size],
                 qpos=[1, 0, 0, 0],
-                ylim_prop=True,
                 rotate_rand=True,
                 rotate_lim=[0, 0, 0.75],
+                padding=0.07 # Block size + buffer
             )
 
-            def check_block_pose(block_pose):
-                for j in range(len(block_pose_lst)):
-                    if (np.sum(pow(block_pose.p[:2] - block_pose_lst[j].p[:2], 2)) < 0.01):
-                        return False
-                return True
-
-            while (abs(block_pose.p[0]) < 0.05 or np.sum(pow(block_pose.p[:2] - np.array([0, -0.1]), 2)) < 0.0225
-                   or not check_block_pose(block_pose)):
-                block_pose = rand_pose(
-                    xlim=[-0.28, 0.28],
-                    ylim=[-0.08, 0.05],
-                    zlim=[0.741 + block_half_size],
-                    qpos=[1, 0, 0, 0],
-                    ylim_prop=True,
-                    rotate_rand=True,
-                    rotate_lim=[0, 0, 0.75],
-                )
-            block_pose_lst.append(deepcopy(block_pose))
-
-        def create_block(block_pose, color):
-            return create_box(
+            block = create_box(
                 scene=self,
                 pose=block_pose,
-                half_size=(block_half_size, block_half_size, block_half_size),
+                half_size=(self.block_half_size, self.block_half_size, self.block_half_size),
                 color=color,
                 name="box",
             )
+            
+            self.blocks.append(block)
 
-        self.block1 = create_block(block_pose_lst[0], (1, 0, 0))
-        self.block2 = create_block(block_pose_lst[1], (0, 1, 0))
-        self.add_prohibit_area(self.block1, padding=0.07)
-        self.add_prohibit_area(self.block2, padding=0.07)
-        target_pose = [-0.04, -0.13, 0.04, -0.05]
-        self.prohibited_area.append(target_pose)
-        self.block1_target_pose = [0, -0.13, 0.75 + self.table_z_bias, 0, 1, 0, 0]
+            # CRITICAL: Register immediately so the next block avoids this one
+            self.add_prohibit_area(block, padding=0.05)
 
+        # ==============================================================================
+        # 3. Finalize
+        # ==============================================================================
+        self.block1 = self.blocks[0]
+        self.block2 = self.blocks[1]
+
+        # Safe access to table_z_bias
+        z_bias = getattr(self, 'table_z_bias', 0)
+        self.block1_target_pose = [0, -0.13, 0.75 + z_bias, 0, 1, 0, 0]
+
+    
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+        
         # Initialize tracking variables for gripper and actor
         self.last_gripper = None
         self.last_actor = None

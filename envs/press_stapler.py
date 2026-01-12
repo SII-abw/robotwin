@@ -1,6 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 from ._GLOBAL_CONFIGS import *
+import sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class press_stapler(Base_Task):
@@ -9,25 +17,40 @@ class press_stapler(Base_Task):
         super()._init_task_env_(**kwags)
 
     def load_actors(self):
-        rand_pos = rand_pose(
+        # ==============================================================================
+        # 1. Place Stapler (Static Target)
+        # ==============================================================================
+        self.stapler_id = np.random.choice([0, 1, 2, 3, 4, 5, 6])
+
+        # Original constraint: xlim=[-0.2, 0.2]
+        # We use get_random_safe_pose to find a spot in this range 
+        # that isn't occupied by previous tasks.
+        stapler_pose = get_random_safe_pose(
+            self,
             xlim=[-0.2, 0.2],
             ylim=[-0.1, 0.05],
-            qpos=[0.5, 0.5, 0.5, 0.5],
+            qpos=[0.5, 0.5, 0.5, 0.5], # Original orientation
             rotate_rand=True,
-            rotate_lim=[0, np.pi, 0],
+            rotate_lim=[0, np.pi, 0],  # Original rotation limit
+            padding=0.08               # Stapler size padding
         )
 
-        self.stapler_id = np.random.choice([0, 1, 2, 3, 4, 5, 6], 1)[0]
-        self.stapler = create_actor(self,
-                                    pose=rand_pos,
-                                    modelname="048_stapler",
-                                    convex=True,
-                                    model_id=self.stapler_id,
-                                    is_static=True)
+        self.stapler = create_actor(
+            self,
+            pose=stapler_pose,
+            modelname="048_stapler",
+            convex=True,
+            model_id=self.stapler_id,
+            is_static=True # Important: Keeps it fixed for pressing
+        )
 
         self.add_prohibit_area(self.stapler, padding=0.05)
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use based on stapler's position (left if negative x, right otherwise)
         arm_tag = ArmTag("left" if self.stapler.get_pose().p[0] < 0 else "right")
 

@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import math
+import math,  sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class shake_bottle_horizontally(Base_Task):
@@ -9,37 +16,49 @@ class shake_bottle_horizontally(Base_Task):
     def setup_demo(self, is_test=False, **kwags):
         super()._init_task_env_(**kwags)
 
+    
     def load_actors(self):
+        # ==============================================================================
+        # 1. Place Bottle (Side Placement)
+        # ==============================================================================
         self.id_list = [i for i in range(20)]
-        rand_pos = rand_pose(
-            xlim=[-0.15, 0.15],
-            ylim=[-0.15, -0.05],
-            zlim=[0.785],
-            qpos=[0, 0, 1, 0],
-            rotate_rand=True,
-            rotate_lim=[0, 0, np.pi / 4],
-        )
-        while abs(rand_pos.p[0]) < 0.1:
-            rand_pos = rand_pose(
-                xlim=[-0.15, 0.15],
-                ylim=[-0.15, -0.05],
-                zlim=[0.785],
-                qpos=[0, 0, 1, 0],
-                rotate_rand=True,
-                rotate_lim=[0, 0, np.pi / 4],
-            )
         self.bottle_id = np.random.choice(self.id_list)
+
+        # Constraint: abs(x) > 0.1
+        # We explicitly pick Left (<-0.1) or Right (>0.1).
+        if np.random.rand() < 0.5:
+            bottle_xlim = [-0.25, -0.1] # Left
+        else:
+            bottle_xlim = [0.1, 0.25]   # Right
+
+        # Checks against Microwave, Skillet, etc.
+        bottle_pose = get_random_safe_pose(
+            self,
+            xlim=bottle_xlim,
+            ylim=[-0.15, -0.05],
+            zlim=[0.785], # Preserving original Z height
+            qpos=[0, 0, 1, 0], # Original orientation
+            rotate_rand=True,
+            rotate_lim=[0, 0, np.pi / 4], # Original rotation limit
+            padding=0.06 # Bottle radius + buffer
+        )
+
         self.bottle = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=bottle_pose,
             modelname="001_bottle",
             convex=True,
             model_id=self.bottle_id,
         )
         self.bottle.set_mass(0.01)
+
         self.add_prohibit_area(self.bottle, padding=0.05)
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         # Determine which arm to use based on bottle position
         arm_tag = ArmTag("right" if self.bottle.get_pose().p[0] > 0 else "left")
 

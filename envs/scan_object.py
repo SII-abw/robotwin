@@ -1,6 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 from ._GLOBAL_CONFIGS import *
+import sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class scan_object(Base_Task):
@@ -8,53 +16,89 @@ class scan_object(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags)
 
+
     def load_actors(self):
+        # ==============================================================================
+        # 1. Determine Layout (Left vs Right)
+        # ==============================================================================
         tag = np.random.randint(2)
+        
         if tag == 0:
-            scanner_x_lim = [-0.25, -0.05]
-            object_x_lim = [0.05, 0.25]
+            # Scanner on Left, Object on Right
+            scanner_xlim = [-0.25, -0.05]
+            object_xlim = [0.05, 0.25]
         else:
-            scanner_x_lim = [0.05, 0.25]
-            object_x_lim = [-0.25, -0.05]
-        scanner_pose = rand_pose(
-            xlim=scanner_x_lim,
+            # Scanner on Right, Object on Left
+            scanner_xlim = [0.05, 0.25]
+            object_xlim = [-0.25, -0.05]
+
+        # ==============================================================================
+        # 2. Place Scanner
+        # ==============================================================================
+        self.scanner_id = np.random.choice([0, 1, 2, 3, 4])
+        
+        # Check safe pose
+        scanner_pose = get_random_safe_pose(
+            self,
+            xlim=scanner_xlim,
             ylim=[-0.15, -0.05],
-            qpos=[0, 0, 0.707, 0.707],
+            qpos=[0, 0, 0.707, 0.707], # Original orientation
             rotate_rand=True,
             rotate_lim=[0, 1.2, 0],
+            padding=0.1                # Scanner is medium sized
         )
-        self.scanner_id = np.random.choice([0, 1, 2, 3, 4], 1)[0]
+
         self.scanner = create_actor(
-            scene=self.scene,
+            self, # Use self for wrapper consistency
             pose=scanner_pose,
             modelname="024_scanner",
             convex=True,
             model_id=self.scanner_id,
         )
 
-        object_pose = rand_pose(
-            xlim=object_x_lim,
+        self.add_prohibit_area(self.scanner, padding=0.05)
+
+        # ==============================================================================
+        # 3. Place Object (Tea Box)
+        # ==============================================================================
+        self.object_id = np.random.choice([0, 1, 2, 3, 4, 5])
+
+        object_pose = get_random_safe_pose(
+            self,
+            xlim=object_xlim,
             ylim=[-0.2, 0.0],
             qpos=[0.5, 0.5, 0.5, 0.5],
             rotate_rand=True,
             rotate_lim=[0, 1.2, 0],
+            padding=0.06 # Object radius
         )
-        self.object_id = np.random.choice([0, 1, 2, 3, 4, 5], 1)[0]
+
         self.object = create_actor(
-            scene=self.scene,
+            self,
             pose=object_pose,
             modelname="112_tea-box",
             convex=True,
             model_id=self.object_id,
         )
-        self.add_prohibit_area(self.scanner, padding=0.1)
-        self.add_prohibit_area(self.object, padding=0.1)
+        
+        self.add_prohibit_area(self.object, padding=0.05)
+
+        # ==============================================================================
+        # 4. Finalize
+        # ==============================================================================
+        # Reserve the specific center scanning area as prohibited
         target_posi = [-0.2, -0.03, 0.2, -0.01]
         self.prohibited_area.append(target_posi)
+
+        # Target poses for the robot end-effector
         self.left_object_target_pose = [-0.03, -0.02, 0.95, 0.707, 0, -0.707, 0]
         self.right_object_target_pose = [0.03, -0.02, 0.95, 0.707, 0, 0.707, 0]
 
+
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         scanner_arm_tag = ArmTag("left" if self.scanner.get_pose().p[0] < 0 else "right")
         object_arm_tag = scanner_arm_tag.opposite
 

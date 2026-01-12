@@ -1,7 +1,14 @@
 from ._base_task import Base_Task
 from .utils import *
 import sapien
-import glob
+import glob, sys, os
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+from utils.scene_utils import get_random_safe_pose
 
 
 class put_object_cabinet(Base_Task):
@@ -9,36 +16,11 @@ class put_object_cabinet(Base_Task):
     def setup_demo(self, **kwags):
         super()._init_task_env_(**kwags, table_static=False)
 
+    
     def load_actors(self):
-        self.model_name = "036_cabinet"
-        self.model_id = 46653
-        self.cabinet = rand_create_sapien_urdf_obj(
-            scene=self,
-            modelname=self.model_name,
-            modelid=self.model_id,
-            xlim=[-0.05, 0.05],
-            ylim=[0.155, 0.155],
-            rotate_rand=False,
-            rotate_lim=[0, 0, np.pi / 16],
-            qpos=[1, 0, 0, 1],
-            fix_root_link=True,
-        )
-        rand_pos = rand_pose(
-            xlim=[-0.25, 0.25],
-            ylim=[-0.2, -0.1],
-            qpos=[0.707, 0.707, 0.0, 0.0],
-            rotate_rand=True,
-            rotate_lim=[0, np.pi / 3, 0],
-        )
-        while abs(rand_pos.p[0]) < 0.2:
-            rand_pos = rand_pose(
-                xlim=[-0.32, 0.32],
-                ylim=[-0.2, -0.1],
-                qpos=[0.707, 0.707, 0.0, 0.0],
-                rotate_rand=True,
-                rotate_lim=[0, np.pi / 3, 0],
-            )
-
+        # ==============================================================================
+        # Helper: Get Available Model IDs
+        # ==============================================================================
         def get_available_model_ids(modelname):
             asset_path = os.path.join("assets/objects", modelname)
             json_files = glob.glob(os.path.join(asset_path, "model_data*.json"))
@@ -52,36 +34,86 @@ class put_object_cabinet(Base_Task):
                     continue
             return available_ids
 
+        # ==============================================================================
+        # 1. Place Cabinet (Back Center Target)
+        # ==============================================================================
+        self.model_name = "036_cabinet"
+        self.model_id = 46653 # Fixed ID as per original code
+
+        # Cabinet is placed in the back (y=0.155) and center (x~0).
+        # We need to ensure this doesn't clip with the Microwave (Task 1) or others.
+        cabinet_pose = get_random_safe_pose(
+            self,
+            xlim=[-0.05, 0.05],
+            ylim=[0.15, 0.16],
+            qpos=[1, 0, 0, 1],         # Original orientation
+            rotate_rand=False,
+            rotate_lim=[0, 0, np.pi / 16],
+            padding=0.15               # Cabinet is large, needs generous padding
+        )
+
+        # Note: Using create_sapien_urdf_obj directly with the safe pose
+        self.cabinet = create_sapien_urdf_obj(
+            scene=self,
+            modelname=self.model_name,
+            modelid=self.model_id,
+            pose=cabinet_pose,
+            fix_root_link=True,
+        )
+
+        self.add_prohibit_area(self.cabinet, padding=0.05)
+        # Explicitly reserve the area in front of it as requested in original
+        self.prohibited_area.append([-0.15, -0.3, 0.15, 0.3])
+
+        # ==============================================================================
+        # 2. Place Object to be Stored (Far Side)
+        # ==============================================================================
         object_list = [
-            "047_mouse",
-            "048_stapler",
-            "057_toycar",
-            "073_rubikscube",
-            "075_bread",
-            "077_phone",
-            "081_playingcards",
-            "112_tea-box",
-            "113_coffee-box",
-            "107_soap",
+            "047_mouse", "048_stapler", "057_toycar", "073_rubikscube",
+            "075_bread", "077_phone", "081_playingcards",
+            "112_tea-box", "113_coffee-box", "107_soap",
         ]
         self.selected_modelname = np.random.choice(object_list)
+        
         available_model_ids = get_available_model_ids(self.selected_modelname)
         if not available_model_ids:
-            raise ValueError(f"No available model_data.json files found for {self.selected_modelname}")
+            # Fallback
+            print(f"Warning: No assets for {self.selected_modelname}, using ID 0")
+            available_model_ids = [0]
         self.selected_model_id = np.random.choice(available_model_ids)
+
+        # Constraint: abs(x) > 0.2 (Far Left or Far Right)
+        if np.random.rand() < 0.5:
+            obj_xlim = [-0.32, -0.2] # Far Left
+        else:
+            obj_xlim = [0.2, 0.32]   # Far Right
+
+        obj_pose = get_random_safe_pose(
+            self,
+            xlim=obj_xlim,
+            ylim=[-0.2, -0.1],
+            qpos=[0.707, 0.707, 0.0, 0.0],
+            rotate_rand=True,
+            rotate_lim=[0, np.pi / 3, 0],
+            padding=0.06
+        )
+
         self.object = create_actor(
-            scene=self,
-            pose=rand_pos,
+            self,
+            pose=obj_pose,
             modelname=self.selected_modelname,
             convex=True,
             model_id=self.selected_model_id,
         )
         self.object.set_mass(0.01)
-        self.add_prohibit_area(self.object, padding=0.01)
-        self.add_prohibit_area(self.cabinet, padding=0.01)
-        self.prohibited_area.append([-0.15, -0.3, 0.15, 0.3])
+
+        self.add_prohibit_area(self.object, padding=0.005)
+
 
     def play_once(self):
+        # 0 通常接近闭合，1 (或 0.08m) 通常是张开
+        self.together_open_gripper(save_freq=None)
+
         arm_tag = ArmTag("right" if self.object.get_pose().p[0] > 0 else "left")
         self.arm_tag = arm_tag
         self.origin_z = self.object.get_pose().p[2]
