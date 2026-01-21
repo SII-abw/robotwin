@@ -41,7 +41,7 @@ def generate(message, gpt="pangu", temperature=0):
     elif gpt =="qwen":
         MODEL="qwen/qwen3-8b:free"
         OPENAI_API_BASE = "https://openrouter.ai/api/v1"
-        OPENAI_API_KEY = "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"
+        OPENAI_API_KEY = 
         client = OpenAI(api_key=OPENAI_API_KEY, base_url=OPENAI_API_BASE)
     else:
         raise ValueError(f"Unsupported API provider: {gpt}")
