@@ -1,8 +1,6 @@
 from openai import OpenAI
 
-kimi_api = "sk-s3JarjxSMEMRWxk1zW3bHdmDOXbDJkOymkaa33OYqu0J3eIQ"
-openai_api = "Your key"
-deep_seek_api = "sk-2775925c7b3842d8ac982a7ead8d3539"
+
 
 # Configure the API and key (using DeepSeek as an example)
 def generate(message, gpt="pangu", temperature=0):
@@ -30,13 +28,13 @@ def generate(message, gpt="pangu", temperature=0):
     elif gpt =="qwen":
         MODEL="qwen/qwen3-8b:free"
         OPENAI_API_BASE = "https://openrouter.ai/api/v1"
-        OPENAI_API_KEY = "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"
+        OPENAI_API_KEY =
         client = OpenAI(api_key=OPENAI_API_KEY, base_url=OPENAI_API_BASE)
     
     elif gpt == "gemini":
         MODEL = "gemini-2.5-pro"
         OPENAI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
-        OPENAI_API_KEY = "AIzaSyBAMw44CmRW-fW7JCYulTCRO_ggiAIBVig"
+        OPENAI_API_KEY =
         client = OpenAI(api_key=OPENAI_API_KEY, base_url=OPENAI_API_BASE)
     
     else:
