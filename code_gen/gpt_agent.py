@@ -1,11 +1,6 @@
 from openai import OpenAI
 
-kimi_api = "sk-s3JarjxSMEMRWxk1zW3bHdmDOXbDJkOymkaa33OYqu0J3eIQ"
-# openai_api = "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"
-# deep_seek_api = "sk-4ef02f4e3e9e420d82e86bf7e6efd431"
-# deep_seek_api = "sk-2775925c7b3842d8ac982a7ead8d3539" # aobo
-deep_seek_api = "sk-909e7635c2044597a406fc0908f16e25" # yaru
-gemini_api = "AIzaSyAWHmsdAHFQHqBgjng4Oq_714pP4XQY-dA" # yaru
+
 
 # Configure the API and key (using DeepSeek as an example)
 def generate(message, gpt="pangu", temperature=0):
